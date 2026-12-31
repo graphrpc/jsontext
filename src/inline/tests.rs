@@ -433,3 +433,163 @@ fn known_matches_every_length_and_boundary() {
     assert_eq!(known(text.as_bytes(), 0, utf8.table()), expected, "{name}");
   }
 }
+
+#[test]
+fn cursor_text_and_key_match_exact_on_fast_and_slow_paths() {
+  let mut text_fast = 0usize;
+  let mut text_slow = 0usize;
+  let mut key_fast = 0usize;
+  let mut key_slow = 0usize;
+
+  let mut check_input = |input: &str, limit: u32| {
+    let limits = Limits::new().with_text(limit);
+    let bytes = input.as_bytes();
+
+    // Cursor::text vs exact::text
+    let mut cursor = Cursor::new(input, limits);
+    let start = cursor.at();
+    let is_fast = self::text(bytes, start, limit).is_some();
+    if is_fast {
+      text_fast += 1;
+    } else {
+      text_slow += 1;
+    }
+    match (cursor.text(), exact::text(bytes, start, limit)) {
+      (Ok(actual), Ok(expected)) => {
+        assert_eq!(actual.raw(), &input[start + 1..expected.end], "{input:?}");
+        assert_eq!(actual.offset(), start, "{input:?}");
+        assert_eq!(actual.is_escaped(), expected.escaped, "{input:?}");
+        assert_eq!(
+          cursor.at(),
+          scan::blanks(bytes, expected.end + 1),
+          "{input:?}"
+        );
+      }
+      (Err(actual), Err(expected)) => {
+        assert_eq!(actual, expected, "{input:?} limit={limit}");
+        assert_eq!(cursor.at(), start, "text moved on error for {input:?}");
+      }
+      (actual, expected) => {
+        panic!(
+          "text mismatch on {input:?} limit={limit}: {actual:?} vs {:?}",
+          expected.err()
+        );
+      }
+    }
+
+    // Cursor::key vs exact::key
+    let mut cursor = Cursor::new(input, limits);
+    let start = cursor.at();
+    let is_fast = key(bytes, start, limit).is_some();
+    if is_fast {
+      key_fast += 1;
+    } else {
+      key_slow += 1;
+    }
+    match (cursor.key(), exact::key(bytes, start, limit)) {
+      (Ok(actual), Ok((expected, value))) => {
+        assert_eq!(actual.raw(), &input[start + 1..expected.end], "{input:?}");
+        assert_eq!(actual.offset(), start, "{input:?}");
+        assert_eq!(actual.is_escaped(), expected.escaped, "{input:?}");
+        assert_eq!(cursor.at(), value, "{input:?}");
+      }
+      (Err(actual), Err(expected)) => {
+        assert_eq!(actual, expected, "{input:?} limit={limit}");
+        assert_eq!(cursor.at(), start, "key moved on error for {input:?}");
+      }
+      (actual, expected) => {
+        panic!(
+          "key mismatch on {input:?} limit={limit}: {actual:?} vs {:?}",
+          expected.err()
+        );
+      }
+    }
+  };
+
+  let lengths: &[usize] = if cfg!(miri) {
+    &[0, 1, 7, 8, 15, 16, 17]
+  } else {
+    &[0, 1, 2, 7, 8, 9, 14, 15, 16, 17, 20]
+  };
+  let limits: &[u32] = if cfg!(miri) {
+    &[0, 8, 15, ANY]
+  } else {
+    &[0, 1, 7, 8, 14, 15, 16, ANY]
+  };
+  let tails: &[&str] = if cfg!(miri) {
+    &["", ":1", ": 1                ", ",0                "]
+  } else {
+    &[
+      "",
+      " ",
+      "  ",
+      ",0",
+      ":1",
+      ": 1",
+      ":1                ",
+      ": 1                ",
+      ":  1               ",
+      ":\t1                ",
+      " :1                ",
+      ",0                 ",
+      " }                 ",
+      "\n0                ",
+    ]
+  };
+
+  for &length in lengths {
+    let body = "a".repeat(length);
+    for &tail in tails {
+      let input = format!("\"{body}\"{tail}");
+      for &limit in limits {
+        check_input(&input, limit);
+      }
+      let spaced = format!("  \"{body}\"{tail}");
+      check_input(&spaced, ANY);
+      check_input(&spaced, 8);
+    }
+  }
+
+  for body in [
+    "é",
+    "é漢😀",
+    "aaaaaaaaaaaaaé",
+    "aaaaaaaaaaaaaaé",
+    "aaaaaaaaaaaaaaaé",
+    r"a\nb",
+    r#"a\"b"#,
+    r"\u0041",
+    r"\uD800\uDC00",
+    r"\uD800",
+    r"\uDC00",
+    r"\q",
+    "a\nb",
+    "a\0b",
+    "a\x1fb",
+  ] {
+    for suffix in [":1                ", ",0                ", ""] {
+      let input = format!("\"{body}\"{suffix}");
+      for &limit in limits {
+        check_input(&input, limit);
+      }
+    }
+  }
+
+  for non_text in [
+    "",
+    "   ",
+    "123                 ",
+    "true                ",
+    "null                ",
+    "{}                  ",
+    "\"unterminated       ",
+    "\"unterminated\\",
+  ] {
+    for &limit in [0, 15, ANY] {
+      check_input(non_text, limit);
+    }
+  }
+
+  assert!(text_fast > 0 && text_slow > 0, "{text_fast} {text_slow}");
+  assert!(key_fast > 0 && key_slow > 0, "{key_fast} {key_slow}");
+}
