@@ -1,0 +1,127 @@
+name: Mask tiers
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: ${{ github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tier: Sse2
+            runner: ubuntu-24.04
+            flags: --cfg mask_tier_probe --cfg memspan_disable_avx512 --cfg memspan_disable_avx2
+          - tier: Avx2
+            runner: ubuntu-24.04
+            flags: --cfg mask_tier_probe --cfg memspan_disable_avx512
+          - tier: Avx512
+            runner: ubuntu-24.04
+            flags: --cfg mask_tier_probe
+          - tier: Neon
+            runner: ubuntu-26.04-arm
+            flags: --cfg mask_tier_probe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      RUSTFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Set result paths
+        run: |
+          printf 'RESULTS=%s\n' "$RUNNER_TEMP/mask-tier-results" >> "$GITHUB_ENV"
+          printf 'PAIR=%s\n' "$RUNNER_TEMP/mask-tier-pair" >> "$GITHUB_ENV"
+          printf 'DATA=%s\n' "$RUNNER_TEMP/mask-tier-data" >> "$GITHUB_ENV"
+      - name: Install Rust and Valgrind
+        if: ${{ matrix.tier != 'Neon' }}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq valgrind
+          valgrind --version
+      - name: Install Rust
+        if: ${{ matrix.tier == 'Neon' }}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Check tools and generate inputs
+        run: |
+          python3 ci/costs/check.py --selftest
+          python3 ci/costs/mask_tiers.py selftest
+          python3 bench/messages.py --out "$DATA" --self-test
+      - name: Prepare paired copies
+        run: python3 ci/costs/mask_tiers.py prepare --head "$EXPECTED_HEAD" --scratch "$PAIR" --output "$RESULTS"
+      - name: Build with the same lock and flags
+        run: |
+          cargo generate-lockfile --manifest-path "$PAIR/mask/ci/costs/Cargo.toml"
+          for variant in byte cutoff64 cutoff96 cutoff128 cutoff192; do
+            cp "$PAIR/mask/ci/costs/Cargo.lock" "$PAIR/$variant/ci/costs/Cargo.lock"
+          done
+          cp "$PAIR/mask/ci/costs/Cargo.lock" "$RESULTS/Cargo.lock"
+          for policy in mask byte; do
+            cargo build --release --locked --manifest-path "$PAIR/$policy/ci/costs/Cargo.toml" \
+              --features mask-tiers --bin mask-tiers --bin jsontext-costs --target-dir "$PAIR/$policy-target"
+          done
+          for variant in cutoff64 cutoff96 cutoff128 cutoff192; do
+            cargo build --release --locked --manifest-path "$PAIR/$variant/ci/costs/Cargo.toml" \
+              --features mask-tiers --bin mask-tiers --target-dir "$PAIR/$variant-target"
+          done
+          for variant in byte cutoff64 cutoff96 cutoff128 cutoff192; do
+            cmp "$PAIR/mask/ci/costs/Cargo.lock" "$PAIR/$variant/ci/costs/Cargo.lock"
+          done
+          for policy in mask byte; do
+            mkdir -p "$RESULTS/builds/$policy"
+            cp "$PAIR/$policy-target/release/mask-tiers" "$PAIR/$policy-target/release/jsontext-costs" "$RESULTS/builds/$policy/"
+          done
+          for variant in cutoff64 cutoff96 cutoff128 cutoff192; do
+            mkdir -p "$RESULTS/builds/$variant"
+            cp "$PAIR/$variant-target/release/mask-tiers" "$RESULTS/builds/$variant/"
+          done
+          sha256sum "$RESULTS/Cargo.lock" "$RESULTS"/builds/*/* > "$RESULTS/builds.sha256"
+      - name: Compare interleaved process starts
+        run: |
+          optional=()
+          if [ '${{ matrix.tier }}' = Avx512 ]; then optional=(--optional); fi
+          python3 ci/costs/mask_tiers.py time \
+            --mask "$PAIR/mask-target/release/mask-tiers" --byte "$PAIR/byte-target/release/mask-tiers" \
+            --data "$DATA" --output "$RESULTS/timing" --tier '${{ matrix.tier }}' \
+            --flags="$RUSTFLAGS" --head "$EXPECTED_HEAD" "${optional[@]}"
+      - name: Compare text cutoffs
+        run: |
+          optional=()
+          if [ '${{ matrix.tier }}' = Avx512 ]; then optional=(--optional); fi
+          python3 ci/costs/mask_tiers.py cutoffs \
+            --byte "$PAIR/byte-target/release/mask-tiers" \
+            --cutoff-64 "$PAIR/cutoff64-target/release/mask-tiers" \
+            --cutoff-96 "$PAIR/cutoff96-target/release/mask-tiers" \
+            --cutoff-128 "$PAIR/cutoff128-target/release/mask-tiers" \
+            --cutoff-192 "$PAIR/cutoff192-target/release/mask-tiers" \
+            --output "$RESULTS/cutoffs" --tier '${{ matrix.tier }}' \
+            --flags="$RUSTFLAGS" --head "$EXPECTED_HEAD" "${optional[@]}"
+      - name: Compare individual instruction counts
+        if: ${{ matrix.tier != 'Avx512' && matrix.tier != 'Neon' }}
+        run: |
+          python3 ci/costs/mask_tiers.py cost \
+            --mask-cost "$PAIR/mask-target/release/jsontext-costs" --byte-cost "$PAIR/byte-target/release/jsontext-costs" \
+            --mask-bench "$PAIR/mask-target/release/mask-tiers" --byte-bench "$PAIR/byte-target/release/mask-tiers" \
+            --data "$DATA" --output "$RESULTS/counts" --tier '${{ matrix.tier }}'
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: mask-tiers-${{ matrix.tier }}
+          path: ${{ runner.temp }}/mask-tier-results/
+          if-no-files-found: warn
