@@ -1,0 +1,52 @@
+[package]
+name = "jsontext-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+jsontext = { path = ".." }
+memspan = { version = "0.2.2", default-features = false }
+libfuzzer-sys = "0.4"
+itoa = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+
+[workspace]
+
+[[bin]]
+name = "halves"
+path = "fuzz_targets/halves.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "whole_texts"
+path = "fuzz_targets/whole_texts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "passing_over"
+path = "fuzz_targets/passing_over.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "numbers"
+path = "fuzz_targets/numbers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "writer"
+path = "fuzz_targets/writer.rs"
+test = false
+doc = false
+bench = false
