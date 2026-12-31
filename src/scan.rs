@@ -82,9 +82,43 @@ const fn is_stop(byte: u8) -> bool {
   matches!(byte, b'"' | b'\\' | 0..=0x1F)
 }
 
+#[inline(never)]
+fn text_long(rest: &[u8], at: usize) -> usize {
+  at.saturating_add(memspan::skip_until_class::<TextEnds>(rest).unwrap_or(rest.len()))
+}
+
 /// Where a text stops, at or behind `at`: a quote, a backslash or a control byte.
-pub(crate) fn text(bytes: &[u8], at: usize) -> usize {
-  seek(bytes, at, stops, is_stop)
+pub(crate) fn text(bytes: &[u8], mut at: usize) -> usize {
+  for _ in 0..2 {
+    let Some(word) = word(bytes, at) else {
+      break;
+    };
+    let marks = stops(word);
+    if marks != 0 {
+      return at + (marks.trailing_zeros() / 8) as usize;
+    }
+    at += 8;
+  }
+  let Some(rest) = bytes.get(at..) else {
+    return at;
+  };
+  let Some(&first) = rest.first() else {
+    return at;
+  };
+  if is_stop(first) {
+    return at;
+  }
+  if rest.len() >= 16 {
+    return text_long(rest, at);
+  }
+  at += 1;
+  while let Some(&byte) = bytes.get(at) {
+    if is_stop(byte) {
+      break;
+    }
+    at += 1;
+  }
+  at
 }
 
 /// The first backslash, if any.

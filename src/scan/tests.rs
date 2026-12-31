@@ -105,6 +105,91 @@ fn backslash_at_every_word_and_tail_position() {
 }
 
 #[test]
+fn text_at_every_word_simd_and_tail_position() {
+  let lengths: &[usize] = if cfg!(miri) {
+    &[0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 64, 65]
+  } else {
+    &[
+      0, 1, 2, 7, 8, 9, 15, 16, 17, 18, 24, 30, 31, 32, 33, 47, 48, 49, 63, 64, 65, 96, 128, 130,
+    ]
+  };
+  let stop_bytes: &[u8] = if cfg!(miri) {
+    &[b'"', b'\\', 0x1F]
+  } else {
+    &[b'"', b'\\', 0x00, 0x0A, 0x1F]
+  };
+  for &length in lengths {
+    let mut bytes = b"a".repeat(length);
+    assert_eq!(text(&bytes, 0), length, "no stop length {length}");
+    for at in 0..length {
+      for &stop in stop_bytes {
+        bytes[at] = stop;
+        assert_eq!(
+          text(&bytes, 0),
+          at,
+          "length {length}, stop {stop:#04x} at {at}"
+        );
+        if at >= 5 {
+          assert_eq!(
+            text(&bytes, 5),
+            at,
+            "length {length}, from 5, stop {stop:#04x} at {at}"
+          );
+        }
+      }
+      for non_stop in [0x20_u8, 0x7F, 0x80, 0xFF] {
+        bytes[at] = non_stop;
+        assert_eq!(
+          text(&bytes, 0),
+          length,
+          "length {length}, non-stop {non_stop:#04x} at {at}"
+        );
+      }
+      bytes[at] = b'a';
+    }
+    if length >= 20 {
+      bytes[length - 1] = b'"';
+      bytes[17] = b'\\';
+      assert_eq!(text(&bytes, 0), 17, "first stop wins at length {length}");
+      bytes[16] = 0x1F;
+      assert_eq!(
+        text(&bytes, 0),
+        16,
+        "boundary 16 stop wins at length {length}"
+      );
+      bytes[16] = b'a';
+      bytes[17] = b'a';
+      bytes[length - 1] = b'a';
+    }
+  }
+  for byte in 0..=u8::MAX {
+    let bytes = [byte; 64];
+    let expected = if byte < 0x20 || byte == b'"' || byte == b'\\' {
+      0
+    } else {
+      64
+    };
+    assert_eq!(text(&bytes, 0), expected, "byte {byte:#04x}");
+    let mut at_16 = [b'a'; 64];
+    at_16[16] = byte;
+    let expected_16 = if byte < 0x20 || byte == b'"' || byte == b'\\' {
+      16
+    } else {
+      64
+    };
+    assert_eq!(text(&at_16, 0), expected_16, "byte {byte:#04x} at 16");
+    let mut at_40 = [b'a'; 64];
+    at_40[40] = byte;
+    let expected_40 = if byte < 0x20 || byte == b'"' || byte == b'\\' {
+      40
+    } else {
+      64
+    };
+    assert_eq!(text(&at_40, 0), expected_40, "byte {byte:#04x} at 40");
+  }
+}
+
+#[test]
 fn a_place_behind_the_end_stays() {
   for (scan, _) in SCANS {
     assert_eq!(scan(b"ab", 3), 3);
