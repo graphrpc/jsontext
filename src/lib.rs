@@ -30,6 +30,7 @@ pub use cursor::{Cursor, Key, Kind};
 pub use error::{Error, ErrorKind};
 pub use escape::{Escaped, escaped};
 pub use limits::Limits;
+pub use memspan::Room;
 pub use names::{Names, Word};
 pub use number::{Digits, Int, Unsigned};
 pub use template::is_template;

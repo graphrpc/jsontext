@@ -21,7 +21,7 @@ default = ["std"]
 std = ["memspan/std"]
 
 [dependencies]
-memspan = { version = "0.2.2", default-features = false }
+memspan = { version = "0.3", default-features = false }
 itoa = "1"
 
 [dev-dependencies]

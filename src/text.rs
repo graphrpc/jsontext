@@ -1,6 +1,6 @@
-use core::{iter::FusedIterator, mem::MaybeUninit};
+use core::iter::FusedIterator;
 
-use memspan::{Class, ClassSpec, Scanner, StrRoom, WithTier};
+use memspan::{Class, ClassSpec, Room, Scanner, StrWriter, WithTier};
 
 use crate::scan;
 
@@ -12,15 +12,15 @@ impl ClassSpec for Backslash {
 
 struct Unescape<'a, 'b> {
   raw: &'a str,
-  room: &'b mut [MaybeUninit<u8>],
+  room: &'b mut Room,
 }
 
 impl<'b> WithTier for Unescape<'_, 'b> {
-  type Output = Option<(&'b mut str, &'b mut [MaybeUninit<u8>])>;
+  type Output = Option<(&'b mut str, &'b mut Room)>;
 
   #[inline(always)]
   fn call<S: Scanner>(self, scan: S) -> Self::Output {
-    let mut out = StrRoom::new(self.room);
+    let mut out = StrWriter::new(self.room);
     let mut rest = self.raw;
     while !rest.is_empty() {
       let copied = out.push_until_in::<Backslash, _>(scan, rest);
@@ -157,22 +157,18 @@ impl<'a> Text<'a> {
   /// `None`; the contents of the room may have changed.
   ///
   /// ```
-  /// use core::mem::MaybeUninit;
-  /// use jsontext::{Cursor, Limits};
+  /// use jsontext::{Cursor, Limits, Room};
   ///
   /// let text = Cursor::new(r#""rain\u0020gauge""#, Limits::new()).text()?;
-  /// let mut room = [MaybeUninit::uninit(); 20];
-  /// let (written, rest) = text.unescape(&mut room).unwrap();
+  /// let mut bytes = [0u8; 20];
+  /// let (written, rest) = text.unescape(Room::new(&mut bytes)).unwrap();
   /// assert_eq!(written, "rain gauge");
   /// assert_eq!(rest.len(), 10);
   /// # Ok::<(), jsontext::Error>(())
   /// ```
-  pub fn unescape<'b>(
-    &self,
-    room: &'b mut [MaybeUninit<u8>],
-  ) -> Option<(&'b mut str, &'b mut [MaybeUninit<u8>])> {
+  pub fn unescape<'b>(&self, room: &'b mut Room) -> Option<(&'b mut str, &'b mut Room)> {
     if !self.escaped {
-      let mut out = StrRoom::new(room);
+      let mut out = StrWriter::new(room);
       return out.push(self.raw).then(|| out.into_parts());
     }
     memspan::dispatch(Unescape {

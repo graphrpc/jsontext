@@ -1,6 +1,6 @@
 use core::iter::FusedIterator;
 
-use memspan::{Class, ClassSpec, StrRoom};
+use memspan::{Class, ClassSpec, StrWriter};
 
 use crate::scan;
 
@@ -50,11 +50,11 @@ fn escape(byte: u8) -> Option<&'static str> {
 }
 
 /// Writes as many whole source characters and complete escapes as fit.
-pub(crate) fn write(room: &mut StrRoom<'_>, text: &str) -> usize {
+pub(crate) fn write(out: &mut StrWriter<'_>, text: &str) -> usize {
   let mut rest = text;
   let mut consumed = 0usize;
   loop {
-    let copied = room.push_until::<Ends>(rest);
+    let copied = out.push_until::<Ends>(rest);
     consumed = consumed.saturating_add(copied);
     let Some(behind) = rest.get(copied..) else {
       return consumed;
@@ -63,7 +63,7 @@ pub(crate) fn write(room: &mut StrRoom<'_>, text: &str) -> usize {
     let Some(escape) = rest.as_bytes().first().copied().and_then(escape) else {
       return consumed;
     };
-    if !room.push(escape) {
+    if !out.push(escape) {
       return consumed;
     }
     consumed = consumed.saturating_add(1);
