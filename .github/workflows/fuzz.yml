@@ -1,0 +1,49 @@
+name: Fuzz
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule: [cron: "30 2 */7 * *"]
+
+concurrency:
+  group: fuzz-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+      RUSTFLAGS: -C overflow-checks=on -C debug-assertions=on
+      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal --no-self-update
+          cargo +nightly install cargo-fuzz --locked
+      - name: Run seeded targets
+        run: |
+          set -euo pipefail
+          for target in halves whole_texts passing_over numbers writer; do
+            test -n "$(find "fuzz/seeds/$target" -type f -size +0c -print -quit)"
+            mkdir -p "fuzz/corpus/$target"
+            cp -R "fuzz/seeds/$target/." "fuzz/corpus/$target/"
+            cargo +nightly fuzz run "$target" -- \
+              -runs=10000 -max_total_time=45 -max_len=2048 -timeout=15
+          done
+      - name: Save counterexamples
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
+          retention-days: 7

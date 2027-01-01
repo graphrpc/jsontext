@@ -1,0 +1,45 @@
+name: Mask comparisons
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -Dwarnings
+  RUST_BACKTRACE: 1
+
+jobs:
+  masks:
+    name: mask comparisons (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Generate messages
+        run: |
+          fixture_dir="$RUNNER_TEMP/jsontext-messages"
+          echo "JSONTEXT_MASK_MESSAGES_DIR=$fixture_dir" >> "$GITHUB_ENV"
+          python3 bench/messages.py --out "$fixture_dir" --self-test
+      - name: Compare every mask walk with the byte walk
+        run: |
+          cargo test --release --all-features --lib mask_tests:: -- --ignored --test-threads=1 | tee "$RUNNER_TEMP/mask-results.txt"
+          grep -F 'test result: ok. 5 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/mask-results.txt"
+          for name in every_short_sequence_at_both_edges slash_runs_and_escapes_at_edges random_readers_and_finds all_hostile_patterns all_generated_messages; do
+            grep -F "test mask_tests::$name ... ok" "$RUNNER_TEMP/mask-results.txt"
+          done

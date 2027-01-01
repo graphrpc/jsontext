@@ -1,0 +1,63 @@
+name: Costs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  costs:
+    name: costs (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set result paths
+        run: |
+          printf 'CARGO_TARGET_DIR=%s\n' "$RUNNER_TEMP/jsontext-cost-target" >> "$GITHUB_ENV"
+          printf 'RESULTS=%s\n' "$RUNNER_TEMP/jsontext-cost-results" >> "$GITHUB_ENV"
+      - name: Install Rust and Valgrind
+        if: ${{ matrix.os != 'ubuntu-26.04-arm' }}
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+          valgrind --version
+      - name: Install Rust
+        if: ${{ matrix.os == 'ubuntu-26.04-arm' }}
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Check the measurement tools
+        run: |
+          python3 ci/costs/check.py --selftest
+          python3 ci/costs/blocked_loads.py --selftest
+      - name: Build optimized workloads
+        id: build
+        run: cargo build --release --manifest-path ci/costs/Cargo.toml --bins
+      - name: Trace loads after stores
+        if: ${{ matrix.os != 'ubuntu-26.04-arm' }}
+        run: python3 ci/costs/blocked_loads.py --binary "$CARGO_TARGET_DIR/release/loads" --output "$RESULTS"
+      - name: Count instructions
+        if: ${{ matrix.os != 'ubuntu-26.04-arm' && !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 ci/costs/check.py --binary "$CARGO_TARGET_DIR/release/jsontext-costs" --output "$RESULTS"
+      - name: Time optimized workloads
+        if: ${{ matrix.os == 'ubuntu-26.04-arm' && !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 ci/costs/check.py --time --binary "$CARGO_TARGET_DIR/release/jsontext-costs" --output "$RESULTS"
+      - name: Save results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: costs-${{ matrix.os }}
+          path: ${{ runner.temp }}/jsontext-cost-results
+          if-no-files-found: warn

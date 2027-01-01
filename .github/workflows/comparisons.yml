@@ -1,0 +1,198 @@
+name: Reader comparisons
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      rust: ${{ steps.rust.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Select Rust
+        id: rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - name: Prepare inputs and dependencies
+        run: |
+          python3 -B bench/test_report.py
+          mkdir -p "$RUNNER_TEMP/prepared/data"
+          python3 bench/messages.py --out "$RUNNER_TEMP/prepared/data" --self-test
+          python3 bench/hostile.py --out "$RUNNER_TEMP/prepared/data"
+          cargo generate-lockfile --manifest-path bench/Cargo.toml
+          cargo metadata --format-version 1 --manifest-path bench/Cargo.toml > /dev/null
+          python3 -c 'import tomllib; p = [p["name"] for p in tomllib.load(open("bench/Cargo.lock", "rb"))["package"] if "branch=" in p.get("source", "")]; assert not p, p'
+          cp bench/Cargo.lock "$RUNNER_TEMP/prepared/Cargo.lock"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: comparisons-prepared
+          path: ${{ runner.temp }}/prepared/
+          if-no-files-found: error
+
+  timing:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {slot: x1, runner: ubuntu-24.04}
+          - {slot: x2, runner: ubuntu-24.04}
+          - {slot: x3, runner: ubuntu-24.04}
+          - {slot: x4, runner: ubuntu-24.04}
+          - {slot: x5, runner: ubuntu-24.04}
+          - {slot: x6, runner: ubuntu-24.04}
+          - {slot: x7, runner: ubuntu-24.04}
+          - {slot: x8, runner: ubuntu-24.04}
+          - {slot: a1, runner: ubuntu-24.04-arm}
+          - {slot: a2, runner: ubuntu-24.04-arm}
+          - {slot: a3, runner: ubuntu-24.04-arm}
+          - {slot: a4, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: comparisons-prepared
+          path: ${{ runner.temp }}/prepared
+      - name: Install Rust and restore lockfile
+        env:
+          RUST_VERSION: ${{ needs.prepare.outputs.rust }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          cp "$RUNNER_TEMP/prepared/Cargo.lock" bench/Cargo.lock
+      - name: Build default
+        run: cargo build --release --locked --manifest-path bench/Cargo.toml --target-dir "$RUNNER_TEMP/default"
+      - name: Build native
+        env:
+          RUSTFLAGS: -C target-cpu=native
+        run: cargo build --release --locked --manifest-path bench/Cargo.toml --target-dir "$RUNNER_TEMP/native"
+      - name: Check both builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          "$RUNNER_TEMP/default/release/jsontext-bench" --check --data "$RUNNER_TEMP/prepared/data" | tee "$RUNNER_TEMP/results/check-default.txt"
+          "$RUNNER_TEMP/native/release/jsontext-bench" --check --data "$RUNNER_TEMP/prepared/data" | tee "$RUNNER_TEMP/results/check-native.txt"
+      - name: Measure interleaved starts
+        run: >-
+          python3 bench/run.py
+          --bin-default "$RUNNER_TEMP/default/release/jsontext-bench"
+          --bin-native "$RUNNER_TEMP/native/release/jsontext-bench"
+          --data "$RUNNER_TEMP/prepared/data"
+          --check-log-default "$RUNNER_TEMP/results/check-default.txt"
+          --check-log-native "$RUNNER_TEMP/results/check-native.txt"
+          --slot ${{ matrix.slot }}
+          --out-dir "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: comparisons-timing-${{ matrix.slot }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: warn
+
+  callgrind:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {slot: x86-default, runner: ubuntu-24.04, build: default, flags: ''}
+          - {slot: x86-v3, runner: ubuntu-24.04, build: x86-64-v3, flags: '-C target-cpu=x86-64-v3'}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: comparisons-prepared
+          path: ${{ runner.temp }}/prepared
+      - name: Install Rust and Valgrind
+        env:
+          RUST_VERSION: ${{ needs.prepare.outputs.rust }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          cp "$RUNNER_TEMP/prepared/Cargo.lock" bench/Cargo.lock
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq valgrind
+          valgrind --version
+          python3 -B ci/profile_guard.py
+      - name: Build with line tables
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          RUSTFLAGS: ${{ matrix.flags }}
+        run: cargo build --release --locked --manifest-path bench/Cargo.toml --target-dir "$RUNNER_TEMP/count-target"
+      - name: Verify outputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          "$RUNNER_TEMP/count-target/release/jsontext-bench" --check --data "$RUNNER_TEMP/prepared/data" | tee "$RUNNER_TEMP/results/check.txt"
+      - name: Count each reader
+        run: >-
+          python3 bench/callgrind.py
+          --bin "$RUNNER_TEMP/count-target/release/jsontext-bench"
+          --data "$RUNNER_TEMP/prepared/data"
+          --check-log "$RUNNER_TEMP/results/check.txt"
+          --build ${{ matrix.build }}
+          --raw-dir "$RUNNER_TEMP/results/profiles-${{ matrix.build }}"
+          --out "$RUNNER_TEMP/results/callgrind.json"
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: comparisons-count-${{ matrix.slot }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: warn
+
+  numbers:
+    if: ${{ (success() || failure()) && !cancelled() && needs.prepare.result == 'success' && github.event_name != 'pull_request' }}
+    needs: [prepare, timing, callgrind]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: comparisons-*
+          path: ${{ runner.temp }}/raw
+      - name: Validate and build report
+        env:
+          REQUESTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 bench/report.py --raw "$RUNNER_TEMP/raw" --out "$RUNNER_TEMP/numbers.md" --head "$REQUESTED_HEAD"
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: comparison-numbers
+          path: |
+            ${{ runner.temp }}/numbers.md
+            ${{ runner.temp }}/raw/
+          if-no-files-found: error
+
