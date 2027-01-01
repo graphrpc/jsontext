@@ -115,29 +115,35 @@ pub(crate) fn text(bytes: &[u8], at: usize) -> usize {
   text_with(bytes, at, None)
 }
 
+#[cold]
+#[inline(never)]
+fn text_dispatch(rest: &[u8], tier: Option<Tier>) -> usize {
+  match tier {
+    Some(tier) => tier.dispatch(TextRest(rest)),
+    None => memspan::dispatch(TextRest(rest)),
+  }
+}
+
 #[inline(always)]
 fn text_with(bytes: &[u8], mut at: usize, tier: Option<Tier>) -> usize {
+  let Some(mut rest) = bytes.get(at..) else {
+    return at;
+  };
   for _ in 0..4 {
-    let Some(word) = word(bytes, at) else {
+    let Some((chunk, tail)) = rest.split_first_chunk::<8>() else {
       break;
     };
-    let marks = stops(word);
+    let marks = stops(u64::from_le_bytes(*chunk));
     if marks != 0 {
       return at + (marks.trailing_zeros() / 8) as usize;
     }
     at += 8;
+    rest = tail;
   }
-  let Some(rest) = bytes.get(at..) else {
-    return at;
-  };
   if rest.len() >= 32 {
-    let offset = match tier {
-      Some(tier) => tier.dispatch(TextRest(rest)),
-      None => memspan::dispatch(TextRest(rest)),
-    };
-    return at + offset;
+    return at + text_dispatch(rest, tier);
   }
-  seek(rest, 0, stops, is_stop) + at
+  at + seek(rest, 0, stops, is_stop)
 }
 
 /// The first backslash, if any.
