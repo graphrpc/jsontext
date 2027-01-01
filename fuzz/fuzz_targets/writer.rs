@@ -5,7 +5,7 @@ mod reader;
 
 use std::mem::MaybeUninit;
 
-use jsontext::{Checked, Cursor, Digits, ErrorKind, Full, Limits, Writer, escaped};
+use jsontext::{Checked, Cursor, Digits, ErrorKind, Full, Limits, Room, Writer, escaped};
 use libfuzzer_sys::fuzz_target;
 
 fn capacities(
@@ -20,26 +20,34 @@ fn capacities(
     expected.len(),
     expected.len() + 1,
   ] {
-    let mut room = vec![MaybeUninit::uninit(); capacity];
-    let mut writer = Writer::new(&mut room);
-    let result = write(&mut writer);
-    if capacity < expected.len() {
-      assert_eq!(result, Err(Full));
-      assert_eq!(writer.len(), 0);
-      assert_eq!(writer.spare(), capacity);
-      if capacity >= 4 {
-        writer.null().unwrap();
-        assert_eq!(writer.finish(), "null");
-      }
-    } else {
-      result.unwrap();
-      assert_eq!(writer.len(), expected.len());
-      let output = writer.finish();
-      assert_eq!(output, expected);
-      if capacity == expected.len() {
-        exact_output = Some(output.to_owned());
+    let mut uninitialized = vec![MaybeUninit::uninit(); capacity];
+    // The first and the last byte are not lent.
+    let mut ordinary = vec![0xFF_u8; capacity + 2];
+    for room in [
+      Room::uninit(&mut uninitialized),
+      Room::new(&mut ordinary[1..1 + capacity]),
+    ] {
+      let mut writer = Writer::new(room);
+      let result = write(&mut writer);
+      if capacity < expected.len() {
+        assert_eq!(result, Err(Full));
+        assert_eq!(writer.len(), 0);
+        assert_eq!(writer.spare(), capacity);
+        if capacity >= 4 {
+          writer.null().unwrap();
+          assert_eq!(writer.finish(), "null");
+        }
+      } else {
+        result.unwrap();
+        assert_eq!(writer.len(), expected.len());
+        let output = writer.finish();
+        assert_eq!(output, expected);
+        if capacity == expected.len() {
+          exact_output = Some(output.to_owned());
+        }
       }
     }
+    assert_eq!((ordinary[0], ordinary[capacity + 1]), (0xFF, 0xFF));
   }
   exact_output.unwrap()
 }
@@ -75,7 +83,7 @@ fn text_part(text: &str, available: usize) {
     expected_bytes += character.len_utf8();
   }
   let mut room = vec![MaybeUninit::uninit(); available + 1];
-  let mut writer = Writer::new(&mut room);
+  let mut writer = Writer::new(Room::uninit(&mut room));
   writer.raw("\"").unwrap();
   assert_eq!(writer.text_part(text), expected_bytes);
   assert_eq!(writer.len(), 1 + expected_output.len());
@@ -98,14 +106,21 @@ fn string_roundtrip(text: &str, bits: u64) {
   assert!(parsed.is(text));
   let capacity = bits as usize % (text.len() + 1);
   for size in [capacity, text.len()] {
-    let mut room = vec![MaybeUninit::uninit(); size];
-    let unescaped = parsed.unescape(&mut room);
-    if size < text.len() {
-      assert!(unescaped.is_none());
-    } else {
-      let (written, spare) = unescaped.unwrap();
-      assert_eq!(written, text);
-      assert_eq!(spare.len(), size - text.len());
+    let mut uninitialized = vec![MaybeUninit::uninit(); text.len() + size];
+    let mut ordinary = vec![0xFF_u8; text.len() + size];
+    for room in [Room::uninit(&mut uninitialized), Room::new(&mut ordinary)] {
+      let (first, spare) = parsed.unescape(room).unwrap();
+      assert_eq!(spare.len(), size);
+      // Behind the first one, in the `size` bytes that it has left.
+      let unescaped = parsed.unescape(spare);
+      if size < text.len() {
+        assert!(unescaped.is_none());
+      } else {
+        let (written, spare) = unescaped.unwrap();
+        assert_eq!(written, text);
+        assert_eq!(spare.len(), size - text.len());
+      }
+      assert_eq!(first, text);
     }
   }
   assert_eq!(cursor.end(), Ok(()));
@@ -167,8 +182,8 @@ fuzz_target!(|data: &[u8]| {
   numeric_roundtrip(data, bits);
   if let Ok(value) = Checked::new(&text, Limits::new()) {
     let expected = format!("[{}]", text.trim_matches([' ', '\t', '\n', '\r']));
-    let mut room = vec![MaybeUninit::uninit(); expected.len()];
-    let mut writer = Writer::new(&mut room);
+    let mut bytes = vec![0xFF_u8; expected.len()];
+    let mut writer = Writer::new(Room::new(&mut bytes));
     writer.raw("[").unwrap();
     writer.value(value).unwrap();
     writer.raw("]").unwrap();

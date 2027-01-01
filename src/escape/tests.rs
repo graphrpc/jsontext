@@ -3,7 +3,7 @@ use core::mem::MaybeUninit;
 use std::{format, string::String, vec, vec::Vec};
 
 use super::*;
-use crate::{Cursor, Limits};
+use crate::{Cursor, Limits, Room};
 
 /// Character by character.
 fn plain(text: &str) -> String {
@@ -76,14 +76,10 @@ fn every_capacity_stops_at_a_whole_character_and_escape() {
   let length = plain(text).len();
   for capacity in 0..=length + 2 {
     let mut bytes = vec![MaybeUninit::uninit(); capacity];
-    let mut room = StrRoom::new(&mut bytes);
+    let mut out = StrWriter::new(Room::uninit(&mut bytes));
     let (expected_count, expected) = writable_prefix(text, capacity);
-    assert_eq!(
-      write(&mut room, text),
-      expected_count,
-      "capacity {capacity}"
-    );
-    assert_eq!(room.as_str(), expected, "capacity {capacity}");
+    assert_eq!(write(&mut out, text), expected_count, "capacity {capacity}");
+    assert_eq!(out.as_str(), expected, "capacity {capacity}");
   }
 }
 
@@ -98,14 +94,14 @@ fn escape_and_capacity_at_block_edges() {
     let text = format!("{}é\n\\\"z", "x".repeat(size));
     for capacity in size.saturating_sub(1)..=size + 12 {
       let mut bytes = vec![MaybeUninit::uninit(); capacity];
-      let mut room = StrRoom::new(&mut bytes);
+      let mut out = StrWriter::new(Room::uninit(&mut bytes));
       let (expected_count, expected) = writable_prefix(&text, capacity);
       assert_eq!(
-        write(&mut room, &text),
+        write(&mut out, &text),
         expected_count,
         "size {size}, capacity {capacity}"
       );
-      assert_eq!(room.as_str(), expected, "size {size}, capacity {capacity}");
+      assert_eq!(out.as_str(), expected, "size {size}, capacity {capacity}");
     }
   }
 }

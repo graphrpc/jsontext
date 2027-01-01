@@ -2,7 +2,7 @@ use core::mem::MaybeUninit;
 
 use std::vec;
 
-use crate::{Cursor, ErrorKind, Limits, Piece};
+use crate::{Cursor, ErrorKind, Limits, Piece, Room, Text};
 
 fn compare_text_with(source: &str, limits: Limits) {
   crate::mask_tests::text_with::compare(&Cursor::new(source, limits));
@@ -18,7 +18,7 @@ fn unescape_fits_at_the_decoded_length() {
 
   for capacity in 0..=text.raw().len() + 1 {
     let mut room = vec![MaybeUninit::uninit(); capacity];
-    match text.unescape(&mut room) {
+    match text.unescape(Room::uninit(&mut room)) {
       Some((written, spare)) => {
         assert!(capacity >= expected.len(), "capacity {capacity}");
         assert_eq!(written, expected, "capacity {capacity}");
@@ -36,7 +36,10 @@ fn a_short_room_can_stop_inside_a_plain_character() {
     let text = Cursor::new(source, Limits::new()).text().unwrap();
     let mut room = [MaybeUninit::uninit(); 3];
     let capacity = if source.starts_with("\"a") { 2 } else { 1 };
-    assert!(text.unescape(&mut room[..capacity]).is_none(), "{source}");
+    assert!(
+      text.unescape(Room::uninit(&mut room[..capacity])).is_none(),
+      "{source}"
+    );
   }
 }
 
@@ -47,7 +50,7 @@ fn results_and_remaining_room_are_disjoint() {
   let first = Cursor::new(r#""r\u0061in""#, Limits::new()).text().unwrap();
   let second = Cursor::new(r#""s\u006eow""#, Limits::new()).text().unwrap();
   let mut room = [MaybeUninit::uninit(); 10];
-  let (rain, spare) = first.unescape(&mut room).unwrap();
+  let (rain, spare) = first.unescape(Room::uninit(&mut room)).unwrap();
   let (snow, spare) = second.unescape(spare).unwrap();
   assert_eq!(rain, "rain");
   assert_eq!(snow, "snow");
@@ -55,6 +58,50 @@ fn results_and_remaining_room_are_disjoint() {
   rain.make_ascii_uppercase();
   assert_eq!(rain, "RAIN");
   assert_eq!(snow, "snow");
+}
+
+fn text(source: &str) -> Text<'_> {
+  Cursor::new(source, Limits::new()).text().unwrap()
+}
+
+#[test]
+fn texts_stand_one_behind_the_other() {
+  let mut bytes = [0u8; 13];
+  let begin = bytes.as_ptr();
+  let (rain, room) = text(r#""r\u0061in""#)
+    .unescape(Room::new(&mut bytes))
+    .unwrap();
+  let (empty, room) = text(r#""""#).unescape(room).unwrap();
+  let (plain, room) = text(r#""plain""#).unescape(room).unwrap();
+  let (line, room) = text(r#""\n""#).unescape(room).unwrap();
+  assert_eq!(room.len(), 3);
+  assert_eq!(rain, "rain");
+  assert_eq!(empty, "");
+  assert_eq!(plain, "plain");
+  assert_eq!(line, "\n");
+  assert_eq!(rain.as_ptr(), begin);
+  assert_eq!(plain.as_ptr(), rain.as_bytes().as_ptr_range().end);
+  assert_eq!(line.as_ptr(), plain.as_bytes().as_ptr_range().end);
+  assert!(bytes.starts_with(b"rainplain\n"));
+}
+
+#[test]
+fn a_room_is_whole_again_if_a_text_does_not_fit() {
+  for (source, length) in [
+    (r#""a plain text""#, 12),
+    (r#""\u00e9\n\ud83d\ude00 and more""#, 16),
+  ] {
+    for capacity in 0..length {
+      let mut bytes = vec![MaybeUninit::uninit(); capacity];
+      let room = Room::uninit(&mut bytes);
+      assert!(text(source).unescape(room).is_none(), "{capacity}");
+
+      let filling = std::format!("\"{}\"", "x".repeat(capacity));
+      let (written, rest) = text(&filling).unescape(room).unwrap();
+      assert_eq!(written, text(&filling).raw());
+      assert!(rest.is_empty());
+    }
+  }
 }
 
 #[test]
@@ -65,7 +112,7 @@ fn plain_and_empty_texts() {
     let text = Cursor::new(&source, Limits::new()).text().unwrap();
     for capacity in 0..=expected.len() + 1 {
       let mut room = vec![MaybeUninit::uninit(); capacity];
-      let result = text.unescape(&mut room);
+      let result = text.unescape(Room::uninit(&mut room));
       assert_eq!(result.is_some(), capacity >= expected.len());
       if let Some((written, spare)) = result {
         assert_eq!(written, expected);
@@ -98,7 +145,7 @@ fn pieces_and_unescape_read_each_checked_escape() {
     assert_eq!(joined, expected, "{source}");
     assert!(text.is(expected), "{source}");
     let mut room = vec![MaybeUninit::uninit(); expected.len()];
-    let (written, spare) = text.unescape(&mut room).unwrap();
+    let (written, spare) = text.unescape(Room::uninit(&mut room)).unwrap();
     assert_eq!(written, expected, "{source}");
     assert!(spare.is_empty());
   }
@@ -151,7 +198,7 @@ fn escaped_pieces_cross_word_and_search_boundaries() {
     assert!(text.is(&expected));
     assert!(!text.is(&std::format!("{expected}!")));
     let mut room = vec![MaybeUninit::uninit(); expected.len()];
-    let (written, spare) = text.unescape(&mut room).unwrap();
+    let (written, spare) = text.unescape(Room::uninit(&mut room)).unwrap();
     assert_eq!(&*written, expected.as_str());
     assert!(spare.is_empty());
   }
@@ -329,13 +376,13 @@ fn unescape_runs_zero_to_forty_and_short_rooms() {
     let text = Cursor::new(&source, Limits::new()).text().unwrap();
     assert!(text.is(&expected), "run_len {run_len}");
     let mut exact_room = vec![MaybeUninit::uninit(); expected.len()];
-    let (written, spare) = text.unescape(&mut exact_room).unwrap();
+    let (written, spare) = text.unescape(Room::uninit(&mut exact_room)).unwrap();
     assert_eq!(&*written, expected.as_str(), "run_len {run_len}");
     assert!(spare.is_empty(), "run_len {run_len}");
 
     let mut short_room = vec![MaybeUninit::uninit(); expected.len() - 1];
     assert!(
-      text.unescape(&mut short_room).is_none(),
+      text.unescape(Room::uninit(&mut short_room)).is_none(),
       "run_len {run_len}"
     );
   }
@@ -358,7 +405,7 @@ fn unescape_runs_zero_to_forty_and_short_rooms() {
   let text = Cursor::new(&source, Limits::new()).text().unwrap();
   for capacity in 0..=expected.len() + 1 {
     let mut room = vec![MaybeUninit::uninit(); capacity];
-    match text.unescape(&mut room) {
+    match text.unescape(Room::uninit(&mut room)) {
       Some((written, spare)) => {
         assert!(capacity >= expected.len(), "capacity {capacity}");
         assert_eq!(&*written, expected.as_str(), "capacity {capacity}");
