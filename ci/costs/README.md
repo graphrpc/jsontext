@@ -74,3 +74,27 @@ outcome, reports each case above twice the byte walk or ten times the ordinary f
 baseline, and includes isolated calls for each operation. Tier probes are checked
 inside the measured Valgrind processes. The source archive, binaries, lockfile,
 checks, raw counts and reports remain available as workflow artifacts on failure.
+
+## Counted-row regression gate
+
+The `held-rows` job in `costs.yml` counts Valgrind Callgrind instructions (`Ir`)
+and heap allocations for 18 public `jsontext` operations (plus four calibration
+rows, including an allocation canary that must record at least one allocation)
+on `x86_64`, `x86_64-v3`, and `aarch64`. All inputs and scratch buffers are
+prepared outside `jsontext_held_measure`.
+
+On each pull request, `ci/costs/held_rows.py` builds and measures `base` beside
+`HEAD` and fails if:
+
+- any row grows by more than `+1%` relative to `base`;
+- any row grows by more than `+2%` relative to the latest release tag (`v*`)
+  that carries `held_rows.rs` (when no such tag exists yet, the job notes that
+  in one line and continues);
+- any `jsontext` row triggers a heap allocation; or
+- any row present in `base` or the release tag disappears from `HEAD`.
+
+Deliberate instruction increases are recorded in `ci/costs/allowed.toml` with
+the row name, target (`x86_64`, `x86_64-v3`, `aarch64`, or `*`), allowed
+percent, and a one-sentence reason; the file is cleared on release. Running
+`costs.yml` via `workflow_dispatch` with `only_held_rows=true` executes the
+regression gate alone.
