@@ -313,7 +313,6 @@ const ROW_SPECS: &[(&str, &str, Workload)] = &[
   ("read_numbers_int", "held", Workload::ReadNumbersInt),
   ("read_find_few", "held", Workload::ReadFindFew),
   ("read_find_few_wide", "held", Workload::ReadFindFewWide),
-  ("read_pass", "held", Workload::ReadPass),
   ("read_check", "held", Workload::ReadCheck),
   ("read_leave_finish", "held", Workload::ReadLeaveFinish),
   ("write_plain", "held", Workload::WritePlain),
