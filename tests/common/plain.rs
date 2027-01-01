@@ -168,11 +168,11 @@ impl Reader<'_> {
       b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => Ok(()),
       b'u' => {
         let lone = Err((ErrorKind::LoneSurrogate, at));
-        // The first two digits say whether this is half of a pair.
-        match (self.hex(at)?, self.hex(at)?) {
-          (0xD, 0x8..=0xB) => {
-            self.hex(at)?;
-            self.hex(at)?;
+        // Read all four digits before judging whether this is half of a pair.
+        let unit =
+          (self.hex(at)? << 12) | (self.hex(at)? << 8) | (self.hex(at)? << 4) | self.hex(at)?;
+        match unit {
+          0xD800..=0xDBFF => {
             let low = self.at;
             if self.take()? != b'\\' || self.take()? != b'u' {
               return lone;
@@ -184,12 +184,8 @@ impl Reader<'_> {
             self.hex(low)?;
             Ok(())
           }
-          (0xD, 0xC..=0xF) => lone,
-          _ => {
-            self.hex(at)?;
-            self.hex(at)?;
-            Ok(())
-          }
+          0xDC00..=0xDFFF => lone,
+          _ => Ok(()),
         }
       }
       _ => Err((ErrorKind::InvalidEscape, at)),

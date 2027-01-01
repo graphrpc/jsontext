@@ -32,7 +32,7 @@ ROWS = [
     # ── what each operation answers
     ("exact.rs", "if limit != ANY && length as u64 > u64::from(limit) {",
      "if limit != ANY && length as u64 >= u64::from(limit) {", "a limit is one too low"),
-    ("exact.rs", "if matches!(lead, 0xDC..=0xDF) {", "if false {",
+    ("exact.rs", "if matches!(unit, 0xDC00..=0xDFFF) {", "if false {",
      "the low half of a surrogate pair stands alone"),
     ("exact.rs", "if byte(bytes, low)? != b'\\\\' || byte(bytes, low + 1)? != b'u' {", "if false {",
      "anything may follow the high half of a pair"),
@@ -188,8 +188,8 @@ ROWS = [
     ("template.rs", "if self.depth == u64::BITS {", "if false {", "a template that is too deep"),
     ("template.rs", "May::FirstName | May::Name if string => May::Colon,",
      "May::FirstName | May::Name => May::Colon,", "a non-text value stands as a name"),
-    ("template.rs", "matches!(self.may, May::Inside { .. })",
-     "matches!(self.may, May::Inside { .. } | May::Escape { .. })",
+    ("template.rs", "matches!(self.may, May::Inside { .. } | May::Unchecked)",
+     "matches!(self.may, May::Inside { .. } | May::Escape { .. } | May::Unchecked)",
      "a text fragment stands inside an escape"),
     # ── writer
     ("writer.rs", "let _ = self.room.truncate(before);", "let _ = before;",

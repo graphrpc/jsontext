@@ -320,3 +320,70 @@ fn debug_rejects_invalid_uses() {
     .is_err()
   );
 }
+
+#[test]
+fn deep_nesting_through_raw_does_not_panic() {
+  for depth in [65usize, 200] {
+    let mut bytes = std::vec![MaybeUninit::uninit(); depth * 2 + 16];
+    let mut writer = Writer::new(&mut bytes);
+    for _ in 0..depth {
+      writer.raw("[").unwrap();
+    }
+    writer.int(1u8).unwrap();
+    for _ in 0..depth {
+      writer.raw("]").unwrap();
+    }
+    let expected = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
+    assert_eq!(writer.finish(), expected);
+  }
+
+  let mut bytes = std::vec![MaybeUninit::uninit(); 65 * 6 + 16];
+  let mut writer = Writer::new(&mut bytes);
+  for _ in 0..65 {
+    writer.raw("{\"a\":").unwrap();
+  }
+  writer.text("x").unwrap();
+  for _ in 0..65 {
+    writer.raw("}").unwrap();
+  }
+  let expected = format!("{}\"x\"{}", "{\"a\":".repeat(65), "}".repeat(65));
+  assert_eq!(writer.finish(), expected);
+
+  // Once the 65th bracket ends the check, further parts, values, text_part and finish pass.
+  let mut bytes = std::vec![MaybeUninit::uninit(); 256];
+  let mut writer = Writer::new(&mut bytes);
+  for _ in 0..65 {
+    writer.raw("[").unwrap();
+  }
+  writer.raw("\"").unwrap();
+  assert_eq!(writer.text_part("ok"), 2);
+  writer.raw("\"").unwrap();
+  assert_eq!(writer.finish().len(), 69);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn depth_64_still_checks_misplaced_parts() {
+  assert!(
+    std::panic::catch_unwind(|| {
+      let mut bytes = std::vec![MaybeUninit::uninit(); 256];
+      let mut writer = Writer::new(&mut bytes);
+      for _ in 0..64 {
+        writer.raw("[").unwrap();
+      }
+      writer.raw("}").unwrap();
+    })
+    .is_err()
+  );
+  assert!(
+    std::panic::catch_unwind(|| {
+      let mut bytes = std::vec![MaybeUninit::uninit(); 512];
+      let mut writer = Writer::new(&mut bytes);
+      for _ in 0..64 {
+        writer.raw("{\"a\":").unwrap();
+      }
+      writer.raw("]").unwrap();
+    })
+    .is_err()
+  );
+}

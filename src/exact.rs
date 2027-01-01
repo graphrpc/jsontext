@@ -97,8 +97,9 @@ fn hex(bytes: &[u8], at: usize, from: usize, count: usize) -> Result<u32> {
 
 /// The place behind the escape whose backslash is at `at`, both halves of a surrogate pair.
 ///
-/// Each byte is judged in the order of the text. So the text's end is reported as an end only if
-/// what stands in front of it could still go on.
+/// A `\u` escape is judged as a surrogate only once all four of its hexadecimal digits stand there.
+/// In a pair, the first half is whole before the second is read, and its error names the first
+/// half unless the second `\u` escape itself has a bad digit.
 pub(crate) fn escape(bytes: &[u8], at: usize) -> Result<usize> {
   match byte(bytes, at + 1)? {
     b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => return Ok(at + 2),
@@ -106,12 +107,11 @@ pub(crate) fn escape(bytes: &[u8], at: usize) -> Result<usize> {
     _ => return Err(Error::new(ErrorKind::InvalidEscape, at)),
   }
   let lone = Error::new(ErrorKind::LoneSurrogate, at);
-  let lead = hex(bytes, at, at + 2, 2)?;
-  if matches!(lead, 0xDC..=0xDF) {
+  let unit = hex(bytes, at, at + 2, 4)?;
+  if matches!(unit, 0xDC00..=0xDFFF) {
     return Err(lone);
   }
-  hex(bytes, at, at + 4, 2)?;
-  if !matches!(lead, 0xD8..=0xDB) {
+  if !matches!(unit, 0xD800..=0xDBFF) {
     return Ok(at + 6);
   }
   // A high half. The low one, `DC00` to `DFFF`, has to be the next escape.
