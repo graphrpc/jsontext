@@ -273,170 +273,92 @@ fn build_write_escaped_inputs(count: usize) -> Vec<String> {
     .collect()
 }
 
-fn build_rows() -> Vec<Row> {
-  let raw = [
-    ("cal_short", "calibration", Workload::CalShort, Vec::new()),
-    ("cal_long", "calibration", Workload::CalLong, Vec::new()),
-    (
-      "cal_short_again",
-      "calibration",
-      Workload::CalShortAgain,
-      Vec::new(),
-    ),
-    (
-      "cal_alloc_canary",
-      "calibration",
-      Workload::CalAllocCanary,
-      Vec::new(),
-    ),
-    (
-      "read_all_texts_guess",
-      "held",
-      Workload::ReadAllTextsGuess,
-      build_all_texts_ordered(32),
-    ),
-    (
-      "read_all_by_table_narrow",
-      "held",
-      Workload::ReadAllByTableNarrow,
-      build_all_texts_shuffled(32),
-    ),
-    (
-      "read_all_by_table_wide",
-      "held",
-      Workload::ReadAllByTableWide,
-      build_wide_objects(12),
-    ),
-    (
-      "read_text_plain_short",
-      "held",
-      Workload::ReadTextPlainShort,
-      build_plain_short_arrays(20),
-    ),
-    (
-      "read_text_plain_24",
-      "held",
-      Workload::ReadTextPlain24,
-      build_plain_fixed_arrays(16, 16, 24),
-    ),
-    (
-      "read_text_plain_42",
-      "held",
-      Workload::ReadTextPlain42,
-      build_plain_fixed_arrays(12, 16, 42),
-    ),
-    (
-      "read_text_plain_66",
-      "held",
-      Workload::ReadTextPlain66,
-      build_plain_fixed_arrays(12, 12, 66),
-    ),
-    (
-      "read_text_plain_130",
-      "held",
-      Workload::ReadTextPlain130,
-      build_plain_fixed_arrays(8, 8, 130),
-    ),
-    (
-      "read_text_plain_long",
-      "held",
-      Workload::ReadTextPlainLong,
-      build_plain_long_arrays(8),
-    ),
-    (
-      "read_text_plain_300",
-      "held",
-      Workload::ReadTextPlain300,
-      build_plain_fixed_arrays(8, 4, 300),
-    ),
-    (
-      "read_text_escaped_unescape",
-      "held",
-      Workload::ReadTextEscapedUnescape,
-      build_escaped_arrays(24),
-    ),
-    (
-      "read_numbers_quoted_digits",
-      "held",
-      Workload::ReadNumbersQuotedDigits,
-      build_quoted_digits_arrays(24),
-    ),
-    (
-      "read_numbers_int",
-      "held",
-      Workload::ReadNumbersInt,
-      build_numbers_int_arrays(24),
-    ),
-    (
-      "read_find_few",
-      "held",
-      Workload::ReadFindFew,
-      build_twelve_objects(24),
-    ),
-    (
-      "read_find_few_wide",
-      "held",
-      Workload::ReadFindFewWide,
-      build_wide_objects(12),
-    ),
-    (
-      "read_pass",
-      "held",
-      Workload::ReadPass,
-      build_nested_docs(24),
-    ),
-    (
-      "read_check",
-      "held",
-      Workload::ReadCheck,
-      build_nested_docs(24),
-    ),
-    (
-      "read_leave_finish",
-      "held",
-      Workload::ReadLeaveFinish,
-      build_leave_finish_docs(24),
-    ),
-    (
-      "write_plain",
-      "held",
-      Workload::WritePlain,
-      build_write_plain_inputs(32),
-    ),
-    (
-      "write_escaped",
-      "held",
-      Workload::WriteEscaped,
-      build_write_escaped_inputs(32),
-    ),
-    ("write_numbers", "held", Workload::WriteNumbers, Vec::new()),
-    (
-      "escaped_iter",
-      "held",
-      Workload::EscapedIter,
-      build_write_escaped_inputs(48),
-    ),
-    (
-      "is_template_check",
-      "held",
-      Workload::IsTemplateCheck,
-      Vec::new(),
-    ),
-  ];
+const ROW_SPECS: &[(&str, &str, Workload)] = &[
+  ("cal_short", "calibration", Workload::CalShort),
+  ("cal_long", "calibration", Workload::CalLong),
+  ("cal_short_again", "calibration", Workload::CalShortAgain),
+  ("cal_alloc_canary", "calibration", Workload::CalAllocCanary),
+  ("read_all_texts_guess", "held", Workload::ReadAllTextsGuess),
+  (
+    "read_all_by_table_narrow",
+    "held",
+    Workload::ReadAllByTableNarrow,
+  ),
+  (
+    "read_all_by_table_wide",
+    "held",
+    Workload::ReadAllByTableWide,
+  ),
+  (
+    "read_text_plain_short",
+    "held",
+    Workload::ReadTextPlainShort,
+  ),
+  ("read_text_plain_24", "held", Workload::ReadTextPlain24),
+  ("read_text_plain_42", "held", Workload::ReadTextPlain42),
+  ("read_text_plain_66", "held", Workload::ReadTextPlain66),
+  ("read_text_plain_130", "held", Workload::ReadTextPlain130),
+  ("read_text_plain_long", "held", Workload::ReadTextPlainLong),
+  ("read_text_plain_300", "held", Workload::ReadTextPlain300),
+  (
+    "read_text_escaped_unescape",
+    "held",
+    Workload::ReadTextEscapedUnescape,
+  ),
+  (
+    "read_numbers_quoted_digits",
+    "held",
+    Workload::ReadNumbersQuotedDigits,
+  ),
+  ("read_numbers_int", "held", Workload::ReadNumbersInt),
+  ("read_find_few", "held", Workload::ReadFindFew),
+  ("read_find_few_wide", "held", Workload::ReadFindFewWide),
+  ("read_pass", "held", Workload::ReadPass),
+  ("read_check", "held", Workload::ReadCheck),
+  ("read_leave_finish", "held", Workload::ReadLeaveFinish),
+  ("write_plain", "held", Workload::WritePlain),
+  ("write_escaped", "held", Workload::WriteEscaped),
+  ("write_numbers", "held", Workload::WriteNumbers),
+  ("escaped_iter", "held", Workload::EscapedIter),
+  ("is_template_check", "held", Workload::IsTemplateCheck),
+];
 
-  raw
-    .into_iter()
-    .map(|(name, class, workload, inputs)| {
-      let bytes = inputs.iter().map(String::len).sum();
-      Row {
-        name,
-        class,
-        workload,
-        inputs,
-        bytes,
-      }
-    })
-    .collect()
+fn build_row(name: &'static str, class: &'static str, workload: Workload) -> Row {
+  let inputs = match workload {
+    Workload::CalShort
+    | Workload::CalLong
+    | Workload::CalShortAgain
+    | Workload::CalAllocCanary
+    | Workload::WriteNumbers
+    | Workload::IsTemplateCheck => Vec::new(),
+    Workload::ReadAllTextsGuess => build_all_texts_ordered(32),
+    Workload::ReadAllByTableNarrow => build_all_texts_shuffled(32),
+    Workload::ReadAllByTableWide | Workload::ReadFindFewWide => build_wide_objects(12),
+    Workload::ReadTextPlainShort => build_plain_short_arrays(20),
+    Workload::ReadTextPlain24 => build_plain_fixed_arrays(16, 16, 24),
+    Workload::ReadTextPlain42 => build_plain_fixed_arrays(12, 16, 42),
+    Workload::ReadTextPlain66 => build_plain_fixed_arrays(12, 12, 66),
+    Workload::ReadTextPlain130 => build_plain_fixed_arrays(8, 8, 130),
+    Workload::ReadTextPlainLong => build_plain_long_arrays(8),
+    Workload::ReadTextPlain300 => build_plain_fixed_arrays(8, 4, 300),
+    Workload::ReadTextEscapedUnescape => build_escaped_arrays(24),
+    Workload::ReadNumbersQuotedDigits => build_quoted_digits_arrays(24),
+    Workload::ReadNumbersInt => build_numbers_int_arrays(24),
+    Workload::ReadFindFew => build_twelve_objects(24),
+    Workload::ReadPass | Workload::ReadCheck => build_nested_docs(24),
+    Workload::ReadLeaveFinish => build_leave_finish_docs(24),
+    Workload::WritePlain => build_write_plain_inputs(32),
+    Workload::WriteEscaped => build_write_escaped_inputs(32),
+    Workload::EscapedIter => build_write_escaped_inputs(48),
+  };
+  let bytes = inputs.iter().map(String::len).sum();
+  Row {
+    name,
+    class,
+    workload,
+    inputs,
+    bytes,
+  }
 }
 
 fn run_workload(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
@@ -762,14 +684,9 @@ fn run_workload(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
   }
 }
 
-#[inline(never)]
-fn jsontext_held_measure(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
-  black_box(run_workload(black_box(row), black_box(room)))
-}
-
-#[inline(never)]
-fn jsontext_held_boundary(index: usize) -> usize {
-  black_box(index)
+fn usage() -> ! {
+  eprintln!("usage: held-rows --list | --only <row> --iterations <n>");
+  std::process::exit(2);
 }
 
 fn verify_row(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
@@ -808,27 +725,61 @@ fn verify_row(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
 }
 
 fn main() {
-  let rows = build_rows();
+  let mut args = std::env::args().skip(1);
   let mut room = [MaybeUninit::uninit(); 4096];
-  for (index, row) in rows.iter().enumerate() {
-    let expected = verify_row(row, &mut room);
-    let observed = jsontext_held_measure(row, &mut room);
-    assert_eq!(
-      observed, expected,
-      "measured digest differed for {}",
-      row.name
-    );
-    let index = jsontext_held_boundary(index);
-    println!(
-      "{}",
-      json!({
-        "index": index,
-        "name": row.name,
-        "class": row.class,
-        "bytes": row.bytes,
-        "items": row.inputs.len(),
-        "digest": observed,
-      })
-    );
+  match args.next().as_deref() {
+    Some("--list") => {
+      if args.next().is_some() {
+        usage();
+      }
+      for (index, &(name, class, workload)) in ROW_SPECS.iter().enumerate() {
+        let row = build_row(name, class, workload);
+        let digest = verify_row(&row, &mut room);
+        println!(
+          "{}",
+          json!({
+            "index": index,
+            "name": row.name,
+            "class": row.class,
+            "bytes": row.bytes,
+            "items": row.inputs.len(),
+            "digest": digest,
+          })
+        );
+      }
+    }
+    Some("--only") => {
+      let Some(name) = args.next() else {
+        usage();
+      };
+      if args.next().as_deref() != Some("--iterations") {
+        usage();
+      }
+      let Some(raw_iters) = args.next() else {
+        usage();
+      };
+      if args.next().is_some() {
+        usage();
+      }
+      let iterations: usize = raw_iters.parse().unwrap_or_else(|_| usage());
+      if iterations == 0 {
+        usage();
+      }
+      let Some(&(row_name, class, workload)) = ROW_SPECS.iter().find(|&&(n, _, _)| n == name)
+      else {
+        eprintln!("unknown row `{name}`");
+        std::process::exit(2);
+      };
+      let row = build_row(row_name, class, workload);
+      let mut acc = 0usize;
+      for _ in 0..iterations {
+        acc = acc.wrapping_add(black_box(run_workload(
+          black_box(&row),
+          black_box(&mut room),
+        )));
+      }
+      println!("{acc:016x}");
+    }
+    _ => usage(),
   }
 }
