@@ -585,7 +585,7 @@ fn unicode_escape_requires_four_hex_digits_before_surrogate_check() {
     let key_input = if input.ends_with('"') {
       format!("{input}:0")
     } else {
-      input.to_string()
+      String::from(input)
     };
     let err = Cursor::new(&key_input, Limits::new()).key().unwrap_err();
     assert_eq!((err.kind(), err.offset()), expected, "key {key_input:?}");
