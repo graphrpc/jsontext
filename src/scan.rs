@@ -83,8 +83,14 @@ const fn is_stop(byte: u8) -> bool {
 }
 
 /// Where a text stops, at or behind `at`: a quote, a backslash or a control byte.
-pub(crate) fn text(bytes: &[u8], at: usize) -> usize {
-  seek(bytes, at, stops, is_stop)
+pub(crate) fn text(bytes: &[u8], mut at: usize) -> usize {
+  while let Some(&byte) = bytes.get(at) {
+    if is_stop(byte) {
+      break;
+    }
+    at += 1;
+  }
+  at
 }
 
 /// The first backslash, if any.
