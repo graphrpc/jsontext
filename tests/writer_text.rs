@@ -1,10 +1,10 @@
 use core::mem::MaybeUninit;
 
-use jsontext::Writer;
+use jsontext::{Room, Writer};
 
 fn written(text: &str) -> String {
   let mut room = vec![MaybeUninit::uninit(); Writer::max_text_len(text.len())];
-  let mut writer = Writer::new(&mut room);
+  let mut writer = Writer::new(Room::uninit(&mut room));
   writer.text(text).unwrap();
   writer.finish().to_owned()
 }
@@ -49,7 +49,7 @@ fn characters_above_the_control_range_stay_utf8() {
 fn text_part_counts_source_bytes_and_keeps_each_escape_whole() {
   for (capacity, text) in [(4, "é\n"), (8, "é\u{1f}")] {
     let mut bytes = [MaybeUninit::uninit(); 8];
-    let mut writer = Writer::new(&mut bytes[..capacity]);
+    let mut writer = Writer::new(Room::uninit(&mut bytes[..capacity]));
     writer.raw("\"").unwrap();
     assert_eq!(writer.text_part(text), 2);
     writer.raw("\"").unwrap();
@@ -60,7 +60,7 @@ fn text_part_counts_source_bytes_and_keeps_each_escape_whole() {
 #[test]
 fn text_part_accepts_a_complete_multibyte_character_and_escape() {
   let mut bytes = [MaybeUninit::uninit(); 6];
-  let mut writer = Writer::new(&mut bytes);
+  let mut writer = Writer::new(Room::uninit(&mut bytes));
   writer.raw("\"").unwrap();
   assert_eq!(writer.text_part("é\n"), 3);
   writer.raw("\"").unwrap();
@@ -70,7 +70,7 @@ fn text_part_accepts_a_complete_multibyte_character_and_escape() {
 #[test]
 fn fragments_make_one_escaped_string() {
   let mut room = [MaybeUninit::uninit(); 32];
-  let mut writer = Writer::new(&mut room);
+  let mut writer = Writer::new(Room::uninit(&mut room));
   writer.raw("\"").unwrap();
   assert_eq!(writer.text_part("a\""), 2);
   assert_eq!(writer.text_part("\\b\n"), 3);

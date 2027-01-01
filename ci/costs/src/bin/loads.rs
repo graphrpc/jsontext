@@ -2,7 +2,7 @@
 
 use std::{hint::black_box, mem::MaybeUninit};
 
-use jsontext::{Cursor, Limits, Writer};
+use jsontext::{Cursor, Limits, Room, Writer};
 
 #[inline(never)]
 fn short() -> usize {
@@ -39,7 +39,7 @@ fn nested() -> usize {
 #[inline(never)]
 fn writer() -> usize {
   let mut room = [MaybeUninit::uninit(); 256];
-  let mut writer = Writer::new(black_box(&mut room));
+  let mut writer = Writer::new(Room::uninit(black_box(&mut room)));
   writer.raw(r#"{"station":"#).unwrap();
   writer.text(black_box("north\nfield")).unwrap();
   writer.raw(r#","count":"#).unwrap();

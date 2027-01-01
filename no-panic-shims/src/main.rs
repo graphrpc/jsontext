@@ -18,7 +18,7 @@
 use std::{hint::black_box, mem::MaybeUninit};
 
 use jsontext::{
-  Checked, Cursor, Digits, Error, Full, Key, Kind, Limits, Names, Word, Writer, escaped,
+  Checked, Cursor, Digits, Error, Full, Key, Kind, Limits, Names, Room, Word, Writer, escaped,
   is_template,
 };
 
@@ -75,7 +75,7 @@ macro_rules! shims {
       $(let _ = black_box($of_text(black_box(text)));)*
       $({
         let mut room = [MaybeUninit::uninit(); 128];
-        let mut writer = Writer::new(black_box(&mut room));
+        let mut writer = Writer::new(Room::uninit(black_box(&mut room)));
         let _ = black_box($of_writer(&mut writer, black_box(text)));
       })*
     }
@@ -112,7 +112,7 @@ shims! {
     shim_text_pieces: Result<usize, Error> = |cursor| cursor.text().map(|text| text.pieces().count());
     shim_text_unescape: Result<Option<(usize, usize)>, Error> = |cursor| cursor.text().map(|text| {
       let mut room = [MaybeUninit::uninit(); 128];
-      text.unescape(black_box(&mut room)).map(|(written, spare)| (written.len(), spare.len()))
+      text.unescape(Room::uninit(black_box(&mut room[..]))).map(|(written, spare)| (written.len(), spare.len()))
     });
     shim_index_of_few: Result<Option<usize>, Error> = |cursor| {
       cursor.text().map(|text| FEW.index_of(&text))
@@ -150,8 +150,8 @@ shims! {
     shim_escaped: usize = |text| escaped(text).map(str::len).sum();
     shim_is_template: bool = |text| is_template(&[text]);
     shim_writer_finish: usize = |text| {
-      let mut room = [MaybeUninit::uninit(); 128];
-      let mut writer = Writer::new(black_box(&mut room));
+      let mut bytes = [0u8; 128];
+      let mut writer = Writer::new(Room::new(black_box(&mut bytes[..])));
       if writer.text(text).is_ok() { writer.finish().len() } else { 0 }
     };
     shim_writer_text_bound: usize = |text| Writer::max_text_len(text.len());

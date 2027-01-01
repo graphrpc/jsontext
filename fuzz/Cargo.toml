@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 jsontext = { path = ".." }
-memspan = { version = "0.2.2", default-features = false }
+memspan = { version = "0.3", default-features = false }
 libfuzzer-sys = "0.4"
 itoa = "1"
 serde_json = { version = "1", features = ["arbitrary_precision"] }

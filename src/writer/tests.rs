@@ -1,11 +1,13 @@
+use core::mem::MaybeUninit;
+
 use std::{format, string::String};
 
 use super::*;
 use crate::Limits;
 
 fn render(write: impl FnOnce(&mut Writer<'_>) -> Result<(), Full>) -> String {
-  let mut bytes = [MaybeUninit::uninit(); 256];
-  let mut writer = Writer::new(&mut bytes);
+  let mut bytes = [0u8; 256];
+  let mut writer = Writer::new(Room::new(&mut bytes));
   write(&mut writer).unwrap();
   String::from(&*writer.finish())
 }
@@ -13,7 +15,7 @@ fn render(write: impl FnOnce(&mut Writer<'_>) -> Result<(), Full>) -> String {
 fn all_capacities(expected: &str, mut write: impl FnMut(&mut Writer<'_>) -> Result<(), Full>) {
   for capacity in 0..=expected.len() + 1 {
     let mut bytes = [MaybeUninit::uninit(); 256];
-    let mut writer = Writer::new(&mut bytes[..capacity]);
+    let mut writer = Writer::new(Room::uninit(&mut bytes[..capacity]));
     assert_eq!(writer.len(), 0);
     assert!(writer.is_empty());
     assert_eq!(writer.spare(), capacity);
@@ -174,7 +176,7 @@ fn text_and_checked_values_are_atomic() {
 fn a_failed_value_can_be_replaced_inside_a_template() {
   for capacity in 3..=8 {
     let mut bytes = [MaybeUninit::uninit(); 8];
-    let mut writer = Writer::new(&mut bytes[..capacity]);
+    let mut writer = Writer::new(Room::uninit(&mut bytes[..capacity]));
     writer.raw("[").unwrap();
     assert_eq!(
       writer.quoted_digits(Digits::new(true, 1234u64, 2)),
@@ -201,7 +203,7 @@ fn text_part_takes_only_whole_characters_and_escapes() {
   let source = "Aé\n\0🙂Z";
   for capacity in 1..=22 {
     let mut bytes = [MaybeUninit::uninit(); 22];
-    let mut writer = Writer::new(&mut bytes[..capacity]);
+    let mut writer = Writer::new(Room::uninit(&mut bytes[..capacity]));
     writer.raw("\"").unwrap();
     let &(consumed, expected) = parts
       .iter()
@@ -210,7 +212,7 @@ fn text_part_takes_only_whole_characters_and_escapes() {
       .unwrap();
     assert_eq!(writer.text_part(source), consumed, "capacity {capacity}");
     assert_eq!(
-      writer.room.as_str(),
+      writer.out.as_str(),
       format!("\"{expected}"),
       "capacity {capacity}"
     );
@@ -286,7 +288,7 @@ fn debug_rejects_invalid_uses() {
     assert!(
       std::panic::catch_unwind(|| {
         let mut bytes = [MaybeUninit::uninit(); 64];
-        let mut writer = Writer::new(&mut bytes);
+        let mut writer = Writer::new(Room::uninit(&mut bytes));
         action(&mut writer);
       })
       .is_err()
@@ -313,7 +315,7 @@ fn debug_rejects_invalid_uses() {
   assert!(
     std::panic::catch_unwind(|| {
       let mut bytes = [MaybeUninit::uninit(); 64];
-      let mut writer = Writer::new(&mut bytes);
+      let mut writer = Writer::new(Room::uninit(&mut bytes));
       writer.raw("[").unwrap();
       let _ = writer.finish();
     })
@@ -325,7 +327,7 @@ fn debug_rejects_invalid_uses() {
 fn deep_nesting_through_raw_does_not_panic() {
   for depth in [65usize, 200] {
     let mut bytes = std::vec![MaybeUninit::uninit(); depth * 2 + 16];
-    let mut writer = Writer::new(&mut bytes);
+    let mut writer = Writer::new(Room::uninit(&mut bytes));
     for _ in 0..depth {
       writer.raw("[").unwrap();
     }
@@ -338,7 +340,7 @@ fn deep_nesting_through_raw_does_not_panic() {
   }
 
   let mut bytes = std::vec![MaybeUninit::uninit(); 65 * 6 + 16];
-  let mut writer = Writer::new(&mut bytes);
+  let mut writer = Writer::new(Room::uninit(&mut bytes));
   for _ in 0..65 {
     writer.raw("{\"a\":").unwrap();
   }
@@ -351,7 +353,7 @@ fn deep_nesting_through_raw_does_not_panic() {
 
   // Once the 65th bracket ends the check, further parts, values, text_part and finish pass.
   let mut bytes = std::vec![MaybeUninit::uninit(); 256];
-  let mut writer = Writer::new(&mut bytes);
+  let mut writer = Writer::new(Room::uninit(&mut bytes));
   for _ in 0..65 {
     writer.raw("[").unwrap();
   }
@@ -367,7 +369,7 @@ fn depth_64_still_checks_misplaced_parts() {
   assert!(
     std::panic::catch_unwind(|| {
       let mut bytes = std::vec![MaybeUninit::uninit(); 256];
-      let mut writer = Writer::new(&mut bytes);
+      let mut writer = Writer::new(Room::uninit(&mut bytes));
       for _ in 0..64 {
         writer.raw("[").unwrap();
       }
@@ -378,7 +380,7 @@ fn depth_64_still_checks_misplaced_parts() {
   assert!(
     std::panic::catch_unwind(|| {
       let mut bytes = std::vec![MaybeUninit::uninit(); 512];
-      let mut writer = Writer::new(&mut bytes);
+      let mut writer = Writer::new(Room::uninit(&mut bytes));
       for _ in 0..64 {
         writer.raw("{\"a\":").unwrap();
       }
