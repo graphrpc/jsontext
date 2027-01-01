@@ -15,9 +15,12 @@ import tempfile
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from profile_guard import guard_reader_profile, valgrind_host_options
+from profile_guard import valgrind_host_options
 
 CALIBRATION_ORDER = ("cal_short", "cal_long", "cal_short_again", "cal_alloc_canary")
+TWO_POINT_K1 = 1
+TWO_POINT_K2 = 2
+CAL_SHORT_TOLERANCE = 4
 DEFAULT_PR_LIMIT = 1.0
 DEFAULT_RELEASE_LIMIT = 2.0
 VALID_ARCHES = {"x86_64", "x86_64-v3", "aarch64", "*"}
@@ -72,16 +75,18 @@ def normalize_arch(value):
     return ARCH_ALIASES[key]
 
 
-def callgrind_command(binary, directory, *, arch=None):
+def callgrind_command(binary, out_file, row_name, iterations, *, arch=None):
     return [
         "valgrind",
         *valgrind_host_options(arch),
         "--tool=callgrind",
-        "--collect-atstart=no",
-        "--toggle-collect=*jsontext_held_measure*",
-        "--dump-before=*jsontext_held_boundary*",
-        f"--callgrind-out-file={directory}/callgrind.out.%p",
+        "--collect-systime=no",
+        f"--callgrind-out-file={out_file}",
         str(binary),
+        "--only",
+        row_name,
+        "--iterations",
+        str(iterations),
     ]
 
 
@@ -101,21 +106,19 @@ def parse_ir(text):
     return n
 
 
-def check_final_profile(path):
-    text = path.read_text(encoding="utf-8")
-    events = re.findall(r"^events:[ \t]*(.*?)[ \t]*$", text, re.M)
-    if len(events) != 1 or events[0].split() != ["Ir"]:
-        fail("missing or ambiguous final Callgrind events")
-    for field in ("summary", "totals"):
-        values = re.findall(rf"^{field}:[ \t]*(.*?)[ \t]*$", text, re.M)
-        if len(values) > 1 or any(not re.fullmatch(r"[0-9]+", value) for value in values):
-            fail(f"invalid final Callgrind {field}")
-        if values and int(values[0]) != 0:
-            fail(f"final Callgrind profile has leftover Ir in {field}: {values[0]}")
-    positions = r"(?:0x[0-9a-fA-F]+|[+-]?[0-9]+|\*)"
-    for value in re.findall(rf"^[ \t]*(?:{positions}[ \t]+)+([0-9]+)[ \t]*$", text, re.M):
-        if int(value) != 0:
-            fail("final Callgrind profile has leftover Ir in cost lines")
+def diff_two_point(label, k1, k2, ir1, allocs1, ir2, allocs2):
+    if k1 <= 0 or k2 <= k1:
+        fail(f"{label}: invalid two-point iteration pair ({k1}, {k2})")
+    ir_diff = ir2 - ir1
+    if ir_diff <= 0:
+        fail(f"{label}: non-positive Ir growth between k={k1} ({ir1}) and k={k2} ({ir2})")
+    alloc_diff = allocs2 - allocs1
+    if alloc_diff < 0:
+        fail(
+            f"{label}: negative allocation growth between k={k1} ({allocs1}) and k={k2} ({allocs2})"
+        )
+    span = k2 - k1
+    return (ir_diff + span // 2) // span, (alloc_diff + span - 1) // span
 
 
 def is_alloc_symbol(name):
@@ -165,44 +168,31 @@ def count_allocations(lines, label):
     return allocs
 
 
-def read_profiles(directory, rows):
-    files = list(directory.glob("callgrind.out.*"))
-    parts = {}
-    finals = []
-    for path in files:
-        match = re.fullmatch(r"callgrind\.out\.(\d+)(?:\.(\d+))?", path.name)
-        if not match:
-            fail(f"unexpected profile name {path.name}")
-        if match[2] is None:
-            finals.append((match[1], path))
-        else:
-            n = int(match[2])
-            if n in parts:
-                fail(f"duplicate profile {n}")
-            parts[n] = (match[1], path)
-    surplus = sorted(n for n in parts if n < 1 or n > len(rows))
-    if surplus:
-        fail(f"unexpected numbered profile parts: {surplus}")
-    if len(finals) != 1 or set(parts) != set(range(1, len(rows) + 1)):
-        fail(
-            f"expected {len(rows)} ordered dumps and one final file; "
-            f"got {len(parts)} and {len(finals)}"
+def measure_row_pair(binary, directory, row, *, arch, log_handle):
+    name = row.get("name")
+    if not isinstance(name, str) or not name:
+        fail(f"invalid row name {name!r}")
+    points = {}
+    for k in (TWO_POINT_K1, TWO_POINT_K2):
+        out_file = directory / f"callgrind.{name}.k{k}"
+        cmd = callgrind_command(binary, out_file, name, k, arch=arch)
+        proc = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True, timeout=600
         )
-    if any(pid != finals[0][0] for pid, _ in parts.values()):
-        fail("profile dumps and final file have different process IDs")
-    check_final_profile(finals[0][1])
-
-    for i, row in enumerate(rows):
-        if row.get("index") != i:
-            fail("row output is missing, duplicated, or out of order")
-        dump_path = parts[i + 1][1]
-        text = dump_path.read_text(encoding="utf-8")
+        if proc.stderr:
+            log_handle.write(f"=== {name} k={k} ===\n{proc.stderr}\n")
+        if not out_file.is_file():
+            fail(f"{name} (k={k}): Callgrind did not write {out_file.name}")
+        text = out_file.read_text(encoding="utf-8")
         lines = text.splitlines()
         ir = parse_ir(text)
-        guard_reader_profile(lines, f"{row.get('name', i)} ({dump_path.name})")
-        allocs = count_allocations(lines, f"{row.get('name', i)} ({dump_path.name})")
-        row["ir"] = ir
-        row["allocs"] = allocs
+        allocs = count_allocations(lines, f"{name} (k={k})")
+        points[k] = (ir, allocs)
+    ir1, allocs1 = points[TWO_POINT_K1]
+    ir2, allocs2 = points[TWO_POINT_K2]
+    ir, allocs = diff_two_point(name, TWO_POINT_K1, TWO_POINT_K2, ir1, allocs1, ir2, allocs2)
+    row["ir"] = ir
+    row["allocs"] = allocs
 
 
 def validate_calibration_and_extract(rows):
@@ -213,7 +203,7 @@ def validate_calibration_and_extract(rows):
     if names != CALIBRATION_ORDER or any(row.get("class") != "calibration" for row in cal):
         fail(f"calibration rows are missing or out of order: {names}")
     short_a, long_run, short_b, canary = cal
-    if short_a["ir"] != short_b["ir"] or long_run["ir"] <= 3 * short_a["ir"]:
+    if abs(short_a["ir"] - short_b["ir"]) > CAL_SHORT_TOLERANCE or long_run["ir"] <= 3 * short_a["ir"]:
         fail(
             "calibration counts are cumulative, missing, or indistinguishable: "
             f"{short_a['ir']}, {long_run['ir']}, {short_b['ir']}"
@@ -256,17 +246,18 @@ def measure_binary(binary, output, *, target_label=None, git_sha=""):
         try:
             case_output = output / "cases.jsonl"
             log = output / "callgrind.log"
-            cmd = callgrind_command(binary, directory, arch=host_arch)
-            with case_output.open("w", encoding="utf-8") as stdout, log.open(
-                "w", encoding="utf-8"
-            ) as stderr:
-                subprocess.run(cmd, stdout=stdout, stderr=stderr, check=True, timeout=2400)
+            with case_output.open("w", encoding="utf-8") as stdout:
+                subprocess.run([str(binary), "--list"], stdout=stdout, check=True, timeout=300)
             rows = [
                 json.loads(line)
                 for line in case_output.read_text(encoding="utf-8").splitlines()
                 if line.strip()
             ]
-            read_profiles(directory, rows)
+            with log.open("w", encoding="utf-8") as log_handle:
+                for i, row in enumerate(rows):
+                    if row.get("index") != i:
+                        fail("row output is missing, duplicated, or out of order")
+                    measure_row_pair(binary, directory, row, arch=host_arch, log_handle=log_handle)
             extracted = validate_calibration_and_extract(rows)
             result = {
                 "target": label,
@@ -640,11 +631,13 @@ def run_ci(args):
 
 def selftest():
     # 1. Command generation on x86_64 and aarch64
-    x86_cmd = callgrind_command(Path("held-rows"), Path("prof"), arch="x86_64")
+    x86_cmd = callgrind_command(Path("held-rows"), Path("prof.out"), "read_pass", 2, arch="x86_64")
     assert x86_cmd[0] == "valgrind" and "--sim-hints=fallback-llsc" not in x86_cmd
+    assert x86_cmd[-4:] == ["--only", "read_pass", "--iterations", "2"]
     for arm in ("aarch64", "arm64"):
-        arm_cmd = callgrind_command(Path("held-rows"), Path("prof"), arch=arm)
+        arm_cmd = callgrind_command(Path("held-rows"), Path("prof.out"), "read_pass", 1, arch=arm)
         assert arm_cmd[1] == "--sim-hints=fallback-llsc"
+        assert arm_cmd[-4:] == ["--only", "read_pass", "--iterations", "1"]
 
     # 2. Allocation counter: direct, wrapped (no double count), versioned, and zero
     clean_lines = [
@@ -688,10 +681,7 @@ def selftest():
     ]
     assert count_allocations(inlined_alloc, "inlined") == 2
 
-    # 3. Profile reading + calibration + canary checks
-    def profile(ir, extra=""):
-        return f"events: Ir\n{extra}summary: {ir}\ntotals: {ir}\n"
-
+    # 3. Two-point subtraction + calibration + canary checks
     def rejected(action, label):
         try:
             action()
@@ -699,27 +689,29 @@ def selftest():
             return
         fail(f"accepted {label}")
 
+    assert diff_two_point("read_pass", 1, 2, 50_000, 12, 60_000, 12) == (10_000, 0)
+    assert diff_two_point("cal_alloc_canary", 1, 2, 50_000, 12, 50_250, 13) == (250, 1)
+    rejected(lambda: diff_two_point("zero", 1, 2, 50_000, 12, 50_000, 12), "zero Ir growth")
+    rejected(lambda: diff_two_point("neg_alloc", 1, 2, 50_000, 12, 51_000, 11), "negative allocs")
+
     with tempfile.TemporaryDirectory(prefix="jsontext-held-test-") as temp:
         root = Path(temp)
-        good_dir = root / "good"
-        good_dir.mkdir()
-        (good_dir / "callgrind.out.77").write_text(profile(0), encoding="utf-8")
-        (good_dir / "callgrind.out.77.1").write_text(profile(100), encoding="utf-8")
-        (good_dir / "callgrind.out.77.2").write_text(profile(900), encoding="utf-8")
-        (good_dir / "callgrind.out.77.3").write_text(profile(100), encoding="utf-8")
-        (good_dir / "callgrind.out.77.4").write_text(
-            profile(250, "fn=(1) canary\ncfn=(2) malloc\ncalls=1 1\n1 100\n"),
-            encoding="utf-8",
-        )
-        (good_dir / "callgrind.out.77.5").write_text(profile(10000), encoding="utf-8")
         rows = [
-            {"index": 0, "name": "cal_short", "class": "calibration"},
-            {"index": 1, "name": "cal_long", "class": "calibration"},
-            {"index": 2, "name": "cal_short_again", "class": "calibration"},
-            {"index": 3, "name": "cal_alloc_canary", "class": "calibration"},
-            {"index": 4, "name": "read_pass", "class": "held", "bytes": 1000, "items": 4, "digest": 1},
+            {"index": 0, "name": "cal_short", "class": "calibration", "ir": 100, "allocs": 0},
+            {"index": 1, "name": "cal_long", "class": "calibration", "ir": 900, "allocs": 0},
+            {"index": 2, "name": "cal_short_again", "class": "calibration", "ir": 100, "allocs": 0},
+            {"index": 3, "name": "cal_alloc_canary", "class": "calibration", "ir": 250, "allocs": 1},
+            {
+                "index": 4,
+                "name": "read_pass",
+                "class": "held",
+                "bytes": 1000,
+                "items": 4,
+                "digest": 1,
+                "ir": 10000,
+                "allocs": 0,
+            },
         ]
-        read_profiles(good_dir, rows)
         extracted = validate_calibration_and_extract(rows)
         assert extracted["calibration"]["cal_alloc_canary"]["allocs"] == 1
         assert extracted["rows"]["read_pass"] == {

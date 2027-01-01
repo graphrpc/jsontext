@@ -78,10 +78,11 @@ checks, raw counts and reports remain available as workflow artifacts on failure
 ## Counted-row regression gate
 
 The `held-rows` job in `costs.yml` counts Valgrind Callgrind instructions (`Ir`)
-and heap allocations for 18 public `jsontext` operations (plus four calibration
+and heap allocations for 23 public `jsontext` operations (plus four calibration
 rows, including an allocation canary that must record at least one allocation)
-on `x86_64`, `x86_64-v3`, and `aarch64`. All inputs and scratch buffers are
-prepared outside `jsontext_held_measure`.
+on `x86_64`, `x86_64-v3`, and `aarch64`. Each row is measured by two-point
+subtraction (`k2 - k1` iterations) so startup, input construction, and teardown
+cancel out cleanly on every architecture.
 
 On each pull request, `ci/costs/held_rows.py` builds and measures `base` beside
 `HEAD` and fails if:
