@@ -126,24 +126,33 @@ fn text_dispatch(rest: &[u8], tier: Option<Tier>) -> usize {
 
 #[inline(always)]
 fn text_with(bytes: &[u8], mut at: usize, tier: Option<Tier>) -> usize {
-  let Some(mut rest) = bytes.get(at..) else {
-    return at;
-  };
-  for _ in 0..4 {
-    let Some((chunk, tail)) = rest.split_first_chunk::<8>() else {
+  let limit = at.saturating_add(32);
+  while at < limit {
+    let Some(word) = word(bytes, at) else {
       break;
     };
-    let marks = stops(u64::from_le_bytes(*chunk));
+    let marks = stops(word);
     if marks != 0 {
       return at + (marks.trailing_zeros() / 8) as usize;
     }
     at += 8;
-    rest = tail;
   }
-  if rest.len() >= 32 {
-    return at + text_dispatch(rest, tier);
+  if at == limit {
+    if let Some(rest) = bytes.get(at..) {
+      if rest.len() >= 32 {
+        return at + text_dispatch(rest, tier);
+      }
+      return at + seek(rest, 0, stops, is_stop);
+    }
+    return at;
   }
-  at + seek(rest, 0, stops, is_stop)
+  while let Some(&byte) = bytes.get(at) {
+    if is_stop(byte) {
+      break;
+    }
+    at += 1;
+  }
+  at
 }
 
 /// The first backslash, if any.
