@@ -45,7 +45,12 @@ enum Workload {
   ReadAllByTableNarrow,
   ReadAllByTableWide,
   ReadTextPlainShort,
+  ReadTextPlain24,
+  ReadTextPlain42,
+  ReadTextPlain66,
+  ReadTextPlain130,
   ReadTextPlainLong,
+  ReadTextPlain300,
   ReadTextEscapedUnescape,
   ReadNumbersQuotedDigits,
   ReadNumbersInt,
@@ -121,6 +126,29 @@ fn build_plain_short_arrays(count: usize) -> Vec<String> {
           out.push(',');
         }
         out.push_str(&format!(r#""s{i:02}_{j:02}_abc""#));
+      }
+      out.push(']');
+      out
+    })
+    .collect()
+}
+
+fn build_plain_fixed_arrays(count: usize, items: usize, len: usize) -> Vec<String> {
+  const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-";
+  (0..count)
+    .map(|i| {
+      let mut out = String::from("[");
+      for j in 0..items {
+        if j > 0 {
+          out.push(',');
+        }
+        out.push('"');
+        let prefix = format!("{i:02}_{j:02}_");
+        out.push_str(&prefix);
+        for k in prefix.len()..len {
+          out.push(ALPHABET[(i + j + k) % ALPHABET.len()] as char);
+        }
+        out.push('"');
       }
       out.push(']');
       out
@@ -286,10 +314,40 @@ fn build_rows() -> Vec<Row> {
       build_plain_short_arrays(20),
     ),
     (
+      "read_text_plain_24",
+      "held",
+      Workload::ReadTextPlain24,
+      build_plain_fixed_arrays(16, 16, 24),
+    ),
+    (
+      "read_text_plain_42",
+      "held",
+      Workload::ReadTextPlain42,
+      build_plain_fixed_arrays(12, 16, 42),
+    ),
+    (
+      "read_text_plain_66",
+      "held",
+      Workload::ReadTextPlain66,
+      build_plain_fixed_arrays(12, 12, 66),
+    ),
+    (
+      "read_text_plain_130",
+      "held",
+      Workload::ReadTextPlain130,
+      build_plain_fixed_arrays(8, 8, 130),
+    ),
+    (
       "read_text_plain_long",
       "held",
       Workload::ReadTextPlainLong,
       build_plain_long_arrays(8),
+    ),
+    (
+      "read_text_plain_300",
+      "held",
+      Workload::ReadTextPlain300,
+      build_plain_fixed_arrays(8, 4, 300),
     ),
     (
       "read_text_escaped_unescape",
@@ -465,7 +523,13 @@ fn run_workload(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
       }
       digest
     }
-    Workload::ReadTextPlainShort | Workload::ReadTextPlainLong => {
+    Workload::ReadTextPlainShort
+    | Workload::ReadTextPlain24
+    | Workload::ReadTextPlain42
+    | Workload::ReadTextPlain66
+    | Workload::ReadTextPlain130
+    | Workload::ReadTextPlainLong
+    | Workload::ReadTextPlain300 => {
       let mut digest = 0usize;
       for input in &row.inputs {
         let mut cursor = Cursor::new(black_box(input.as_str()), Limits::new());
@@ -715,7 +779,12 @@ fn verify_row(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
       | Workload::ReadAllByTableNarrow
       | Workload::ReadAllByTableWide
       | Workload::ReadTextPlainShort
+      | Workload::ReadTextPlain24
+      | Workload::ReadTextPlain42
+      | Workload::ReadTextPlain66
+      | Workload::ReadTextPlain130
       | Workload::ReadTextPlainLong
+      | Workload::ReadTextPlain300
       | Workload::ReadTextEscapedUnescape
       | Workload::ReadNumbersQuotedDigits
       | Workload::ReadNumbersInt
