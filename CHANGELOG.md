@@ -9,8 +9,11 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
-- `Writer`: JSON into a caller's uninitialized buffer, with bounded lengths and all-or-nothing values.
-- `Text::unescape`: decode a checked text into a caller's buffer.
+- `Room`, which is memspan's: bytes of the caller to write into, ordinary or uninitialized ones.
+  Whoever lends them needs no `unsafe`.
+- `Writer`: JSON into a `Room`, with bounded lengths and all-or-nothing values.
+- `Text::unescape`: what a checked text means, written into a `Room`. It gives back the room that is
+  left.
 - `Cursor`: a strict reader of RFC 8259 over spans of a text, with `Text`, `Digits`, `Checked`,
   `Limits`, `Error`, and `Names` and `Word` for the names that a reader expects.
 - `escaped`: the pieces of an escaped text.

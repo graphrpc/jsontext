@@ -1,6 +1,6 @@
-use core::{fmt, mem::MaybeUninit};
+use core::fmt;
 
-use memspan::StrRoom;
+use memspan::{Room, StrWriter};
 
 #[cfg(debug_assertions)]
 use crate::template::Balance;
@@ -18,7 +18,7 @@ impl fmt::Display for Full {
 
 impl core::error::Error for Full {}
 
-/// Writes one JSON value into a caller's buffer.
+/// Writes one JSON value into a [`Room`].
 ///
 /// Constant syntax goes through [`raw`](Self::raw), and values through the other methods.
 /// A method returning [`Full`] leaves the written text unchanged. [`text_part`](Self::text_part)
@@ -29,11 +29,10 @@ impl core::error::Error for Full {}
 /// constant template can also be checked by [`is_template`](crate::is_template).
 ///
 /// ```
-/// use core::mem::MaybeUninit;
-/// use jsontext::{Full, Writer};
+/// use jsontext::{Full, Room, Writer};
 ///
-/// let mut bytes = [MaybeUninit::uninit(); 64];
-/// let mut out = Writer::new(&mut bytes);
+/// let mut bytes = [0u8; 64];
+/// let mut out = Writer::new(Room::new(&mut bytes));
 /// out.raw(r#"{"name":"#)?;
 /// out.text("rain\ngauge")?;
 /// out.raw(",\"count\":")?;
@@ -43,7 +42,7 @@ impl core::error::Error for Full {}
 /// # Ok::<(), Full>(())
 /// ```
 pub struct Writer<'b> {
-  room: StrRoom<'b>,
+  out: StrWriter<'b>,
   #[cfg(debug_assertions)]
   balance: Balance,
 }
@@ -84,11 +83,11 @@ impl<'b> Writer<'b> {
     bytes.saturating_mul(6).saturating_add(2)
   }
 
-  /// Starts with an empty buffer.
+  /// Starts at the front of the room, with nothing written.
   #[inline]
-  pub const fn new(room: &'b mut [MaybeUninit<u8>]) -> Self {
+  pub const fn new(room: &'b mut Room) -> Self {
     Self {
-      room: StrRoom::new(room),
+      out: StrWriter::new(room),
       #[cfg(debug_assertions)]
       balance: Balance::new(),
     }
@@ -97,19 +96,19 @@ impl<'b> Writer<'b> {
   /// The number of bytes written.
   #[inline]
   pub const fn len(&self) -> usize {
-    self.room.len()
+    self.out.len()
   }
 
   /// Whether nothing has been written.
   #[inline]
   pub const fn is_empty(&self) -> bool {
-    self.room.is_empty()
+    self.out.is_empty()
   }
 
   /// How many more bytes fit.
   #[inline]
   pub const fn spare(&self) -> usize {
-    self.room.spare()
+    self.out.spare()
   }
 
   /// Adds a constant part of a JSON template.
@@ -117,10 +116,9 @@ impl<'b> Writer<'b> {
   /// The `'static` requirement keeps message text out of this door.
   ///
   /// ```compile_fail
-  /// use core::mem::MaybeUninit;
-  /// use jsontext::Writer;
-  /// let mut bytes = [MaybeUninit::uninit(); 16];
-  /// let mut writer = Writer::new(&mut bytes);
+  /// use jsontext::{Room, Writer};
+  /// let mut bytes = [0u8; 16];
+  /// let mut writer = Writer::new(Room::new(&mut bytes));
   /// let dynamic = String::from("null");
   /// writer.raw(&dynamic).unwrap();
   /// ```
@@ -129,7 +127,7 @@ impl<'b> Writer<'b> {
   ///
   /// Returns [`Full`] if the whole part does not fit.
   pub fn raw(&mut self, json: &'static str) -> Result<(), Full> {
-    if !self.room.push(json) {
+    if !self.out.push(json) {
       return Err(Full);
     }
     #[cfg(debug_assertions)]
@@ -144,7 +142,7 @@ impl<'b> Writer<'b> {
   /// Returns [`Full`] if the value does not fit.
   pub fn value(&mut self, value: Checked<'_>) -> Result<(), Full> {
     let text = value.as_str();
-    self.write_value(text.starts_with('"'), |room| room.push(text))
+    self.write_value(text.starts_with('"'), |out| out.push(text))
   }
 
   /// Adds a quoted and escaped text, as a value or an object name.
@@ -153,8 +151,8 @@ impl<'b> Writer<'b> {
   ///
   /// Returns [`Full`] if the whole quoted text does not fit.
   pub fn text(&mut self, text: &str) -> Result<(), Full> {
-    self.write_value(true, |room| {
-      room.push("\"") && escape::write(room, text) == text.len() && room.push("\"")
+    self.write_value(true, |out| {
+      out.push("\"") && escape::write(out, text) == text.len() && out.push("\"")
     })
   }
 
@@ -165,7 +163,7 @@ impl<'b> Writer<'b> {
   pub fn text_part(&mut self, text: &str) -> usize {
     #[cfg(debug_assertions)]
     debug_assert!(self.balance.inside(), "text part outside a JSON string");
-    escape::write(&mut self.room, text)
+    escape::write(&mut self.out, text)
   }
 
   /// Adds an integer as a JSON number.
@@ -176,7 +174,7 @@ impl<'b> Writer<'b> {
   pub fn int<T: Int>(&mut self, value: T) -> Result<(), Full> {
     let mut buffer = itoa::Buffer::new();
     let text = buffer.format(value);
-    self.write_value(false, |room| room.push(text))
+    self.write_value(false, |out| out.push(text))
   }
 
   /// Adds an integer between quotes, as a text value or an object name.
@@ -187,8 +185,8 @@ impl<'b> Writer<'b> {
   pub fn quoted_int<T: Int>(&mut self, value: T) -> Result<(), Full> {
     let mut buffer = itoa::Buffer::new();
     let text = buffer.format(value);
-    self.write_value(true, |room| {
-      room.push("\"") && room.push(text) && room.push("\"")
+    self.write_value(true, |out| {
+      out.push("\"") && out.push(text) && out.push("\"")
     })
   }
 
@@ -200,7 +198,7 @@ impl<'b> Writer<'b> {
   ///
   /// Returns [`Full`] if the number does not fit.
   pub fn digits<T: Unsigned>(&mut self, value: Digits<T>) -> Result<(), Full> {
-    self.write_value(false, |room| decimal(room, value))
+    self.write_value(false, |out| decimal(out, value))
   }
 
   /// Adds an exact decimal between quotes, as a text value or an object name.
@@ -209,8 +207,8 @@ impl<'b> Writer<'b> {
   ///
   /// Returns [`Full`] if the quoted number does not fit.
   pub fn quoted_digits<T: Unsigned>(&mut self, value: Digits<T>) -> Result<(), Full> {
-    self.write_value(true, |room| {
-      room.push("\"") && decimal(room, value) && room.push("\"")
+    self.write_value(true, |out| {
+      out.push("\"") && decimal(out, value) && out.push("\"")
     })
   }
 
@@ -220,9 +218,7 @@ impl<'b> Writer<'b> {
   ///
   /// Returns [`Full`] if the value does not fit.
   pub fn bool(&mut self, value: bool) -> Result<(), Full> {
-    self.write_value(false, |room| {
-      room.push(if value { "true" } else { "false" })
-    })
+    self.write_value(false, |out| out.push(if value { "true" } else { "false" }))
   }
 
   /// Adds `null`.
@@ -231,24 +227,24 @@ impl<'b> Writer<'b> {
   ///
   /// Returns [`Full`] if the value does not fit.
   pub fn null(&mut self) -> Result<(), Full> {
-    self.write_value(false, |room| room.push("null"))
+    self.write_value(false, |out| out.push("null"))
   }
 
   /// Finishes the value and returns the written text.
   pub fn finish(self) -> &'b mut str {
     #[cfg(debug_assertions)]
     debug_assert!(self.balance.is_whole(), "incomplete JSON value");
-    self.room.into_parts().0
+    self.out.into_parts().0
   }
 
   fn write_value(
     &mut self,
     string: bool,
-    write: impl FnOnce(&mut StrRoom<'_>) -> bool,
+    write: impl FnOnce(&mut StrWriter<'_>) -> bool,
   ) -> Result<(), Full> {
-    let before = self.room.len();
-    if !write(&mut self.room) {
-      let _ = self.room.truncate(before);
+    let before = self.out.len();
+    if !write(&mut self.out) {
+      let _ = self.out.truncate(before);
       return Err(Full);
     }
     #[cfg(debug_assertions)]
@@ -259,33 +255,33 @@ impl<'b> Writer<'b> {
   }
 }
 
-fn decimal<T: Unsigned>(room: &mut StrRoom<'_>, value: Digits<T>) -> bool {
+fn decimal<T: Unsigned>(out: &mut StrWriter<'_>, value: Digits<T>) -> bool {
   let mut buffer = itoa::Buffer::new();
   let digits = buffer.format(value.digits());
-  if value.is_negative() && !room.push("-") {
+  if value.is_negative() && !out.push("-") {
     return false;
   }
   let scale = value.scale();
   if !(0..=40).contains(&scale) {
     let mut power = itoa::Buffer::new();
-    return room.push(digits) && room.push("e") && room.push(power.format(-i64::from(scale)));
+    return out.push(digits) && out.push("e") && out.push(power.format(-i64::from(scale)));
   }
   let scale = scale as usize;
   if scale == 0 {
-    return room.push(digits);
+    return out.push(digits);
   }
   if scale < digits.len() {
     let split = digits.len() - scale;
     let (Some(whole), Some(fraction)) = (digits.get(..split), digits.get(split..)) else {
       return false;
     };
-    return room.push(whole) && room.push(".") && room.push(fraction);
+    return out.push(whole) && out.push(".") && out.push(fraction);
   }
   const ZEROES: &str = "0000000000000000000000000000000000000000";
   let Some(zeroes) = ZEROES.get(..scale - digits.len()) else {
     return false;
   };
-  room.push("0.") && room.push(zeroes) && room.push(digits)
+  out.push("0.") && out.push(zeroes) && out.push(digits)
 }
 
 #[cfg(test)]

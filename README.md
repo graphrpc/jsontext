@@ -77,15 +77,15 @@ assert_eq!(read(message).unwrap(), (Some("north"), Some(Digits::new(false, 14316
 
 ## Writing
 
-`Writer` takes uninitialized bytes, writes constant syntax and values into them, and returns the
-written text. A value that does not fit returns `Full` without changing the written prefix.
+`Writer` takes a `Room`, which is bytes of the caller to write into. It writes constant syntax and
+values into them, and returns the written text. A value that does not fit returns `Full` without
+changing the written prefix.
 
 ```rust
-use core::mem::MaybeUninit;
-use jsontext::Writer;
+use jsontext::{Room, Writer};
 
-let mut room = [MaybeUninit::uninit(); 64];
-let mut writer = Writer::new(&mut room);
+let mut bytes = [0u8; 64];
+let mut writer = Writer::new(Room::new(&mut bytes));
 writer.raw(r#"{"sensor":"#).unwrap();
 writer.text("north").unwrap();
 writer.raw(",\"mean\":").unwrap();
@@ -94,9 +94,12 @@ writer.raw("}").unwrap();
 assert_eq!(writer.finish(), r#"{"sensor":"north","mean":42}"#);
 ```
 
+Nobody has to fill the bytes with zeroes first: `Room::uninit` takes uninitialized ones.
+`Text::unescape` writes what a checked text means into a room, and gives back the room that is left.
+
 `is_template` checks constant template parts at compile time. In debug builds the writer also checks
 the order in which its parts and values are written. `escaped` yields the pieces for a different
-kind of sink, and `Text::unescape` decodes a checked text into a caller's buffer.
+kind of sink.
 
 ## Input from others
 
