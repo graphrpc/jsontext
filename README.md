@@ -3,11 +3,11 @@
 <h1>jsontext</h1>
 
 <p>
-  <a href="https://github.com/graphrpc/jsontext"><img alt="GitHub" src="https://img.shields.io/badge/github-graphrpc%2Fjsontext-8E7B96?style=flat&logo=github&logoColor=FADBE4&labelColor=665768" height="24"></a>
-  <a href="https://crates.io/crates/jsontext"><img alt="Crates.io" src="https://img.shields.io/crates/v/jsontext?style=flat&logo=rust&logoColor=FADBE4&label=crates.io&labelColor=665768&color=D198AE" height="24"></a>
-  <a href="https://docs.rs/jsontext"><img alt="Docs.rs" src="https://img.shields.io/docsrs/jsontext?style=flat&logo=docsdotrs&logoColor=FADBE4&label=docs.rs&labelColor=665768&color=8FA6C2" height="24"></a>
-  <a href="https://github.com/graphrpc/jsontext/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/graphrpc/jsontext/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=FADBE4&label=ci&labelColor=665768" height="24"></a>
-  <a href="#license"><img alt="License" src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-9E8D99?style=flat&labelColor=665768" height="24"></a>
+  <a href="https://github.com/graphrpc/jsontext"><img alt="GitHub" src="https://img.shields.io/badge/github-graphrpc%2Fjsontext-8E7B96?style=flat&logo=github&logoColor=FADBE4&labelColor=665768" height="28"></a>
+  <a href="https://crates.io/crates/jsontext"><img alt="Crates.io" src="https://img.shields.io/crates/v/jsontext?style=flat&logo=rust&logoColor=FADBE4&label=crates.io&labelColor=665768&color=D198AE" height="28"></a>
+  <a href="https://docs.rs/jsontext"><img alt="Docs.rs" src="https://img.shields.io/docsrs/jsontext?style=flat&logo=docsdotrs&logoColor=FADBE4&label=docs.rs&labelColor=665768&color=8FA6C2" height="28"></a>
+  <a href="https://github.com/graphrpc/jsontext/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/graphrpc/jsontext/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=FADBE4&label=ci&labelColor=665768" height="28"></a>
+  <a href="#license"><img alt="License" src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-9E8D99?style=flat&labelColor=665768" height="28"></a>
 </p>
 
 **Zero-copy, zero-allocation, `#![forbid(unsafe_code)]` RFC 8259 JSON cursor and writer for Rust.**
