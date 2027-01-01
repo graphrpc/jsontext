@@ -745,7 +745,8 @@ impl<'a> Cursor<'a> {
   ///
   /// Those of [`key`](Self::key) for the name that stands here; behind it only
   /// [`TooDeep`](ErrorKind::TooDeep) and [`UnexpectedEnd`](ErrorKind::UnexpectedEnd). With nothing
-  /// open [`UnexpectedByte`](ErrorKind::UnexpectedByte).
+  /// open [`UnexpectedByte`](ErrorKind::UnexpectedByte), or
+  /// [`UnexpectedEnd`](ErrorKind::UnexpectedEnd) at the end of the text.
   #[inline]
   pub fn find<const N: usize>(
     &mut self,
