@@ -559,3 +559,67 @@ fn kept_words_stop_at_the_next_block_and_clone() {
   );
   assert_eq!((cache.base, clone.base), (0, 0));
 }
+
+#[test]
+fn unicode_escape_requires_four_hex_digits_before_surrogate_check() {
+  let cases: [(&str, ErrorKind, usize); 8] = [
+    (r#""\uDC""#, ErrorKind::InvalidEscape, 1),
+    (r#""\uDFz0""#, ErrorKind::InvalidEscape, 1),
+    (r#""\uDC0""#, ErrorKind::InvalidEscape, 1),
+    (r#""\uDC"#, ErrorKind::UnexpectedEnd, 5),
+    (r#""\uDC0"#, ErrorKind::UnexpectedEnd, 6),
+    (r#""\uDC00""#, ErrorKind::LoneSurrogate, 1),
+    (r#""\uDFFF""#, ErrorKind::LoneSurrogate, 1),
+    (r#""\uD83D\uDC""#, ErrorKind::InvalidEscape, 7),
+  ];
+
+  for (input, kind, offset) in cases {
+    let expected = (kind, offset);
+
+    let err = Cursor::new(input, Limits::new()).check().unwrap_err();
+    assert_eq!((err.kind(), err.offset()), expected, "check {input:?}");
+
+    let err = Cursor::new(input, Limits::new()).text().unwrap_err();
+    assert_eq!((err.kind(), err.offset()), expected, "text {input:?}");
+
+    let key_input = if input.ends_with('"') {
+      format!("{input}:0")
+    } else {
+      String::from(input)
+    };
+    let err = Cursor::new(&key_input, Limits::new()).key().unwrap_err();
+    assert_eq!((err.kind(), err.offset()), expected, "key {key_input:?}");
+
+    // Exercise the masked string walker past the first 64-byte block too.
+    let pad = "a".repeat(64);
+    let masked_input = format!("\"{pad}{}", &input[1..]);
+    let masked_offset = if kind == ErrorKind::UnexpectedEnd {
+      masked_input.len()
+    } else {
+      offset + 64
+    };
+    let err = masked(&masked_input, Limits::new()).text().unwrap_err();
+    assert_eq!(
+      (err.kind(), err.offset()),
+      (kind, masked_offset),
+      "masked text {masked_input:?}"
+    );
+    let err = masked(&masked_input, Limits::new()).check().unwrap_err();
+    assert_eq!(
+      (err.kind(), err.offset()),
+      (kind, masked_offset),
+      "masked check {masked_input:?}"
+    );
+    let masked_key = if masked_input.ends_with('"') {
+      format!("{masked_input}:0")
+    } else {
+      masked_input.clone()
+    };
+    let err = masked(&masked_key, Limits::new()).key().unwrap_err();
+    assert_eq!(
+      (err.kind(), err.offset()),
+      (kind, masked_offset),
+      "masked key {masked_key:?}"
+    );
+  }
+}

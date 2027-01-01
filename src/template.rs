@@ -81,6 +81,9 @@ enum May {
   PowerDigit,
   /// A digit of the power, or what follows a value.
   PowerDigits,
+  /// More than 64 brackets opened through `Writer::raw`; no further checks apply.
+  #[cfg(debug_assertions)]
+  Unchecked,
 }
 
 /// One walk over the bytes of a text and the holes in it.
@@ -114,6 +117,10 @@ impl Balance {
 
   /// Whether a value can end here, and none is open.
   pub(crate) const fn is_whole(&self) -> bool {
+    #[cfg(debug_assertions)]
+    if matches!(self.may, May::Unchecked) {
+      return true;
+    }
     self.depth == 0
       && matches!(
         self.may,
@@ -121,11 +128,21 @@ impl Balance {
       )
   }
 
-  /// Passes a constant part through the same machine as `is_template`.
+  /// The check follows at most 64 open brackets; opening a 65th ends it for this writer.
   #[cfg(debug_assertions)]
   pub(crate) fn raw(&mut self, part: &str) -> bool {
     for byte in part.bytes() {
+      if matches!(self.may, May::Unchecked) {
+        return true;
+      }
       if !self.byte(byte) {
+        if self.depth == u64::BITS
+          && matches!(self.may, May::Element | May::Value)
+          && matches!(byte, b'{' | b'[')
+        {
+          self.may = May::Unchecked;
+          return true;
+        }
         return false;
       }
     }
@@ -136,6 +153,7 @@ impl Balance {
   #[cfg(debug_assertions)]
   pub(crate) fn value(&mut self, string: bool) -> bool {
     self.may = match self.may {
+      May::Unchecked => May::Unchecked,
       May::Value | May::Element => May::Behind,
       May::FirstName | May::Name if string => May::Colon,
       _ => return false,
@@ -146,12 +164,14 @@ impl Balance {
   /// Whether an escaped text fragment may stand here.
   #[cfg(debug_assertions)]
   pub(crate) const fn inside(&self) -> bool {
-    matches!(self.may, May::Inside { .. })
+    matches!(self.may, May::Inside { .. } | May::Unchecked)
   }
 
   /// Passes a byte. `false`: it cannot stand here.
   const fn byte(&mut self, byte: u8) -> bool {
     self.may = match self.may {
+      #[cfg(debug_assertions)]
+      May::Unchecked => May::Unchecked,
       // Inside a text.
       May::Inside { name } => match byte {
         b'"' => {

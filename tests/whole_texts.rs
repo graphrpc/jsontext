@@ -1051,3 +1051,32 @@ fn against_serde_json() {
   }
   assert!(accepted > 10_000, "{accepted}");
 }
+
+#[test]
+fn find_with_nothing_open_reports_byte_or_end() {
+  static TABLE: Names<1> = Names::new(["a"]).unwrap();
+
+  let mut cursor = Cursor::new("\"a\":1", Limits::new());
+  assert_eq!(
+    run(&mut cursor, |c| c.find(&TABLE, |_| true))
+      .err()
+      .map(fault),
+    Some((ErrorKind::UnexpectedByte, 0))
+  );
+
+  let mut cursor = Cursor::new("   ", Limits::new());
+  assert_eq!(
+    run(&mut cursor, |c| c.find(&TABLE, |_| true))
+      .err()
+      .map(fault),
+    Some((ErrorKind::UnexpectedEnd, 3))
+  );
+
+  let mut cursor = Cursor::new("", Limits::new());
+  assert_eq!(
+    run(&mut cursor, |c| c.find(&TABLE, |_| true))
+      .err()
+      .map(fault),
+    Some((ErrorKind::UnexpectedEnd, 0))
+  );
+}
