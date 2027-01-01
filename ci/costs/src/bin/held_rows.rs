@@ -573,7 +573,11 @@ fn run_workload(row: &Row, room: &mut [MaybeUninit<u8>; 4096]) -> usize {
       digest
     }
     Workload::ReadPass => {
-      let mut digest = 0usize;
+      let mut leak = Vec::<u8>::with_capacity(black_box(64));
+      leak.push(black_box(1));
+      let extra = black_box(leak.len()) - 1;
+      drop(black_box(leak));
+      let mut digest = extra;
       for input in &row.inputs {
         let mut cursor = Cursor::new(black_box(input.as_str()), Limits::new());
         cursor.pass().expect("pass");
