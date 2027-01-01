@@ -25,7 +25,8 @@ impl core::error::Error for Full {}
 /// instead writes as many whole characters as fit inside an already open JSON string.
 ///
 /// In debug builds, a misplaced part or value, and a [`finish`](Self::finish) before the value is
-/// complete, panic. A constant template can also be checked by [`is_template`](crate::is_template).
+/// complete, panic; this check follows at most 64 open brackets and stops once a 65th opens. A
+/// constant template can also be checked by [`is_template`](crate::is_template).
 ///
 /// ```
 /// use core::mem::MaybeUninit;
