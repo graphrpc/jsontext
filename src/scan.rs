@@ -8,6 +8,7 @@ use memspan::{Class, ClassSpec, Scanner, Tier, TierKind, WithTier, first_of_clas
 const ONES: u64 = 0x0101_0101_0101_0101;
 const TOPS: u64 = ONES << 7;
 const LOWS: u64 = !TOPS;
+const TEXT_HEAD_WORDS: usize = 4;
 
 struct TextEnds;
 impl ClassSpec for TextEnds {
@@ -110,49 +111,44 @@ impl WithTier for TextRest<'_> {
   }
 }
 
-/// Where a text stops, at or behind `at`: a quote, a backslash or a control byte.
-pub(crate) fn text(bytes: &[u8], at: usize) -> usize {
-  text_with(bytes, at, None)
-}
-
 #[cold]
 #[inline(never)]
-fn text_dispatch(rest: &[u8], tier: Option<Tier>) -> usize {
-  match tier {
-    Some(tier) => tier.dispatch(TextRest(rest)),
-    None => memspan::dispatch(TextRest(rest)),
-  }
+fn text_rest(rest: &[u8]) -> usize {
+  memspan::dispatch(TextRest(rest))
 }
 
 #[inline(always)]
-fn text_with(bytes: &[u8], mut at: usize, tier: Option<Tier>) -> usize {
-  let limit = at.saturating_add(32);
-  while at < limit {
-    let Some(word) = word(bytes, at) else {
-      break;
-    };
-    let marks = stops(word);
-    if marks != 0 {
-      return at + (marks.trailing_zeros() / 8) as usize;
-    }
-    at += 8;
-  }
-  if at == limit {
-    if let Some(rest) = bytes.get(at..) {
-      if rest.len() >= 32 {
-        return at + text_dispatch(rest, tier);
-      }
-      return at + seek(rest, 0, stops, is_stop);
-    }
+fn text_with(bytes: &[u8], at: usize, dispatch: impl FnOnce(&[u8]) -> usize) -> usize {
+  let Some(slice) = bytes.get(at..) else {
     return at;
+  };
+  let (chunks, tail) = slice.as_chunks::<8>();
+  let mut offset = 0;
+  for word in chunks.iter().take(TEXT_HEAD_WORDS) {
+    let marks = stops(u64::from_le_bytes(*word));
+    if marks != 0 {
+      return at + offset + (marks.trailing_zeros() / 8) as usize;
+    }
+    offset += 8;
   }
-  while let Some(&byte) = bytes.get(at) {
+  if chunks.len() > TEXT_HEAD_WORDS
+    && let Some(rest) = slice.get(offset..)
+  {
+    return at + offset + dispatch(rest);
+  }
+  for &byte in tail {
     if is_stop(byte) {
       break;
     }
-    at += 1;
+    offset += 1;
   }
-  at
+  at + offset
+}
+
+/// Where a text stops, at or behind `at`: a quote, a backslash or a control byte.
+#[inline]
+pub(crate) fn text(bytes: &[u8], at: usize) -> usize {
+  text_with(bytes, at, text_rest)
 }
 
 /// The first backslash, if any.
