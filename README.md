@@ -1,9 +1,20 @@
-# jsontext
+<div align="center">
 
-[![CI](https://img.shields.io/github/actions/workflow/status/graphrpc/jsontext/ci.yml?branch=main&style=flat-square&label=ci&labelColor=8e9aaf&color=a3b18a)](https://github.com/graphrpc/jsontext/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/jsontext?style=flat-square&labelColor=8e9aaf&color=c9ada7)](https://crates.io/crates/jsontext)
-[![docs](https://img.shields.io/docsrs/jsontext?style=flat-square&label=docs&labelColor=8e9aaf&color=c8b6a6)](https://docs.rs/jsontext)
-[![rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-b5a397?style=flat-square&labelColor=8e9aaf)](#license)
+<h1>jsontext</h1>
+
+[![GitHub][github-badge]][github-url]
+[![Crates.io][crates-badge]][crates-url]
+[![Docs.rs][docs-badge]][docs-url]
+[![CI][ci-badge]][ci-url]
+[![License][license-badge]](#license)
+
+**Zero-copy, zero-allocation, `#![forbid(unsafe_code)]` RFC 8259 JSON cursor and writer for Rust.**
+
+Reads and writes JSON directly over caller buffers — no value tree, no hidden copies, and bounded work on untrusted input.
+
+</div>
+
+---
 
 Reads and writes JSON over the text itself. There is no tree of values, and nothing is copied: a
 cursor walks one text and lends what it finds.
@@ -104,7 +115,22 @@ that, and not with its ordinary messages.
 Without it the crate uses the instructions that the build's target promises. It is `no_std` either
 way.
 
+## MSRV
+
+MSRV: **1.95** (Edition 2024).
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
+
+[github-badge]: https://img.shields.io/badge/github-graphrpc%2Fjsontext-6E5A78?style=flat-square&logo=github&logoColor=F4B8C8&labelColor=2B222C
+[crates-badge]: https://img.shields.io/crates/v/jsontext?style=flat-square&logo=rust&logoColor=F4B8C8&label=crates.io&labelColor=2B222C&color=C88AA4
+[docs-badge]: https://img.shields.io/docsrs/jsontext?style=flat-square&logo=docsdotrs&logoColor=F4B8C8&label=docs.rs&labelColor=2B222C&color=869BB8
+[ci-badge]: https://img.shields.io/github/actions/workflow/status/graphrpc/jsontext/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=F4B8C8&label=ci&labelColor=2B222C
+[license-badge]: https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-5A4B61?style=flat-square&labelColor=2B222C
+
+[github-url]: https://github.com/graphrpc/jsontext
+[crates-url]: https://crates.io/crates/jsontext
+[docs-url]: https://docs.rs/jsontext
+[ci-url]: https://github.com/graphrpc/jsontext/actions/workflows/ci.yml
