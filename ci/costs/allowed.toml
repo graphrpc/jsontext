@@ -1,0 +1,8 @@
+# Deliberate instruction increases allowed on this branch.
+# Clear all entries when cutting a release.
+#
+# [[allow]]
+# row = "read_text_escaped_unescape"
+# arch = "x86_64" # one of: "x86_64", "x86_64-v3", "aarch64", "*"
+# percent = 2.5
+# reason = "One sentence explaining why this increase is wanted."

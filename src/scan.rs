@@ -3,7 +3,7 @@
 //! A word is read with its first byte lowest, whatever the processor's own order is. A mark is the
 //! top bit of a byte.
 
-use memspan::{Class, ClassSpec, Tier, TierKind, first_of_class_16};
+use memspan::{Class, ClassSpec, Scanner, Tier, TierKind, WithTier, first_of_class_16};
 
 const ONES: u64 = 0x0101_0101_0101_0101;
 const TOPS: u64 = ONES << 7;
@@ -82,14 +82,42 @@ const fn is_stop(byte: u8) -> bool {
   matches!(byte, b'"' | b'\\' | 0..=0x1F)
 }
 
-#[inline(never)]
-fn text_long(rest: &[u8], at: usize) -> usize {
-  at.saturating_add(memspan::skip_until_class::<TextEnds>(rest).unwrap_or(rest.len()))
+struct TextRest<'a>(&'a [u8]);
+
+impl WithTier for TextRest<'_> {
+  type Output = usize;
+
+  #[inline(always)]
+  fn call<S: Scanner>(self, scan: S) -> usize {
+    let (blocks, mut tail) = self.0.as_chunks::<64>();
+    let mut offset = 0;
+    for block in blocks {
+      let mask = scan.class_mask::<TextEnds>(block);
+      if mask != 0 {
+        return offset + mask.trailing_zeros() as usize;
+      }
+      offset += 64;
+    }
+    if let Some((half, rest)) = tail.split_first_chunk::<32>() {
+      let mask = scan.class_mask_32::<TextEnds>(half);
+      if mask != 0 {
+        return offset + mask.trailing_zeros() as usize;
+      }
+      offset += 32;
+      tail = rest;
+    }
+    offset + seek(tail, 0, stops, is_stop)
+  }
 }
 
 /// Where a text stops, at or behind `at`: a quote, a backslash or a control byte.
-pub(crate) fn text(bytes: &[u8], mut at: usize) -> usize {
-  for _ in 0..2 {
+pub(crate) fn text(bytes: &[u8], at: usize) -> usize {
+  text_with(bytes, at, None)
+}
+
+#[inline(always)]
+fn text_with(bytes: &[u8], mut at: usize, tier: Option<Tier>) -> usize {
+  for _ in 0..8 {
     let Some(word) = word(bytes, at) else {
       break;
     };
@@ -102,23 +130,14 @@ pub(crate) fn text(bytes: &[u8], mut at: usize) -> usize {
   let Some(rest) = bytes.get(at..) else {
     return at;
   };
-  let Some(&first) = rest.first() else {
-    return at;
-  };
-  if is_stop(first) {
-    return at;
+  if rest.len() >= 32 {
+    let offset = match tier {
+      Some(tier) => tier.dispatch(TextRest(rest)),
+      None => memspan::dispatch(TextRest(rest)),
+    };
+    return at + offset;
   }
-  if rest.len() >= 16 {
-    return text_long(rest, at);
-  }
-  at += 1;
-  while let Some(&byte) = bytes.get(at) {
-    if is_stop(byte) {
-      break;
-    }
-    at += 1;
-  }
-  at
+  seek(rest, 0, stops, is_stop) + at
 }
 
 /// The first backslash, if any.
