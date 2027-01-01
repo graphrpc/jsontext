@@ -334,7 +334,7 @@ fn deep_nesting_through_raw_does_not_panic() {
       writer.raw("]").unwrap();
     }
     let expected = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
-    assert_eq!(writer.finish(), expected);
+    assert_eq!(&*writer.finish(), expected.as_str());
   }
 
   let mut bytes = std::vec![MaybeUninit::uninit(); 65 * 6 + 16];
@@ -347,7 +347,7 @@ fn deep_nesting_through_raw_does_not_panic() {
     writer.raw("}").unwrap();
   }
   let expected = format!("{}\"x\"{}", "{\"a\":".repeat(65), "}".repeat(65));
-  assert_eq!(writer.finish(), expected);
+  assert_eq!(&*writer.finish(), expected.as_str());
 
   // Once the 65th bracket ends the check, further parts, values, text_part and finish pass.
   let mut bytes = std::vec![MaybeUninit::uninit(); 256];
