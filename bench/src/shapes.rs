@@ -3,9 +3,8 @@
 
 use std::borrow::Cow;
 use std::fmt;
-use std::mem::MaybeUninit;
 
-use jsontext::{Cursor, Error, Limits, Names, Text, Word};
+use jsontext::{Cursor, Error, Limits, Names, Room, Text, Word};
 use serde::Deserialize;
 use serde::de::{Deserializer, IgnoredAny};
 
@@ -74,10 +73,7 @@ fn need<T>(slot: Option<T>) -> Result<T, ReadError> {
 }
 
 #[inline(always)]
-fn decode_text<'a>(
-  text: Text<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
-) -> Result<Str<'a>, ReadError> {
+fn decode_text<'a>(text: Text<'a>, room: &mut &'a mut Room) -> Result<Str<'a>, ReadError> {
   if !text.is_escaped() {
     return Ok(Str(Cow::Borrowed(text.raw())));
   }
@@ -86,18 +82,12 @@ fn decode_text<'a>(
 
 #[cold]
 #[inline(never)]
-fn decode_text_escaped<'a>(
-  text: Text<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
-) -> Result<Str<'a>, ReadError> {
+fn decode_text_escaped<'a>(text: Text<'a>, room: &mut &'a mut Room) -> Result<Str<'a>, ReadError> {
   text_to_str(text, room).ok_or(ReadError::RoomFull)
 }
 
 #[inline(always)]
-fn read_text<'a>(
-  c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
-) -> Result<Str<'a>, ReadError> {
+fn read_text<'a>(c: &mut Cursor<'a>, room: &mut &'a mut Room) -> Result<Str<'a>, ReadError> {
   decode_text(c.text()?, room)
 }
 
@@ -114,7 +104,7 @@ fn read_u64(c: &mut Cursor<'_>) -> Result<u64, ReadError> {
 #[inline(always)]
 fn read_str_pair<'a>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<[Str<'a>; 2], ReadError> {
   if !c.enter_array()? {
     return Err(ReadError::Shape);
@@ -235,7 +225,7 @@ impl BenchOutput for AnswerFew<'_> {
 
 pub fn read_answer<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<Answer<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut body) = (None, None);
@@ -268,7 +258,7 @@ pub fn read_answer<'a, const GUESS: bool>(
 #[inline(always)]
 fn read_answer_body<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<AnswerBody<'a>, ReadError> {
   let (mut action, mut sensor) = (None, None);
   let mut more = c.enter_object()?;
@@ -301,7 +291,7 @@ pub const ANSWER_FEW_MASK: u64 = 1 << 1;
 pub fn read_answer_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<AnswerFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? {
@@ -508,7 +498,7 @@ fn read_now_few_with<'a, const N: usize>(
   selected: u64,
   dewfall_idx: usize,
   mean_idx: usize,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<NowFew<'a>, ReadError> {
   let (mut dewfall, mut mean_mm) = (None, None);
   if c.enter_object()? {
@@ -546,7 +536,7 @@ pub fn read_reading_few_with<'a, const N: usize>(
   selected: u64,
   dewfall_idx: usize,
   mean_idx: usize,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<ReadingFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? || c.find(&N_STATION_BODY, |i| i == 1)?.is_none() {
@@ -571,35 +561,35 @@ pub const NOW10_FEW_MASK: u64 = (1 << 0) | (1 << 6);
 pub fn read_reading_few_now3<'a>(
   text: &'a str,
   selected: u64,
-  room: &'a mut [MaybeUninit<u8>],
+  room: &'a mut Room,
 ) -> Result<ReadingFew<'a>, ReadError> {
   read_reading_few_with(text, &N_NOW3, selected, 0, 1, room)
 }
 pub fn read_reading_few_now5<'a>(
   text: &'a str,
   selected: u64,
-  room: &'a mut [MaybeUninit<u8>],
+  room: &'a mut Room,
 ) -> Result<ReadingFew<'a>, ReadError> {
   read_reading_few_with(text, &N_NOW5, selected, 0, 3, room)
 }
 pub fn read_reading_few_now7<'a>(
   text: &'a str,
   selected: u64,
-  room: &'a mut [MaybeUninit<u8>],
+  room: &'a mut Room,
 ) -> Result<ReadingFew<'a>, ReadError> {
   read_reading_few_with(text, &N_NOW7, selected, 0, 5, room)
 }
 pub fn read_reading_few_now10<'a>(
   text: &'a str,
   selected: u64,
-  room: &'a mut [MaybeUninit<u8>],
+  room: &'a mut Room,
 ) -> Result<ReadingFew<'a>, ReadError> {
   read_reading_few_with(text, &N_NOW10, selected, 0, 6, room)
 }
 pub fn read_reading_few_now21<'a>(
   text: &'a str,
   selected: u64,
-  room: &'a mut [MaybeUninit<u8>],
+  room: &'a mut Room,
 ) -> Result<ReadingFew<'a>, ReadError> {
   read_reading_few_with(text, &N_NOW21, selected, 0, 6, room)
 }
@@ -607,7 +597,7 @@ pub fn read_reading_few_now21<'a>(
 pub fn read_reading_list_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<ReadingListFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let mut out = Vec::new();
@@ -770,7 +760,7 @@ macro_rules! define_now_family {
     #[inline(always)]
     pub fn $fn_now_str<$a, const GUESS: bool>(
       c: &mut Cursor<$a>,
-      room: &mut &$a mut [MaybeUninit<u8>],
+      room: &mut &$a mut Room,
     ) -> Result<$now_str<$a>, ReadError> {
       $( let mut $field = None; )+
       let mut more = c.enter_object()?;
@@ -820,7 +810,7 @@ macro_rules! define_now_family {
 
     pub fn $fn_read_str<$a, const GUESS: bool>(
       text: &$a str,
-      mut room: &$a mut [MaybeUninit<u8>],
+      mut room: &$a mut Room,
     ) -> Result<$read_str<$a>, ReadError> {
       let mut c = Cursor::new(text, Limits::new());
       let (mut station, mut body) = (None, None);
@@ -879,7 +869,7 @@ macro_rules! define_now_family {
 
     pub fn $fn_read_num<$a, const GUESS: bool>(
       text: &$a str,
-      mut room: &$a mut [MaybeUninit<u8>],
+      mut room: &$a mut Room,
     ) -> Result<$read_num<$a>, ReadError> {
       let mut c = Cursor::new(text, Limits::new());
       let (mut station, mut body) = (None, None);
@@ -1168,7 +1158,7 @@ impl BenchOutput for ReadingListNum<'_> {
 
 pub fn read_reading_list<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<ReadingList<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let mut out = Vec::new();
@@ -1206,7 +1196,7 @@ pub fn read_reading_list<'a, const GUESS: bool>(
 
 pub fn read_reading_list_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<ReadingListNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let mut out = Vec::new();
@@ -1414,7 +1404,7 @@ impl BenchOutput for UpdateFew {
 #[inline(always)]
 fn read_str_pairs<'a>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<Vec<[Str<'a>; 2]>, ReadError> {
   let mut out = Vec::new();
   let mut more = c.enter_array()?;
@@ -1438,7 +1428,7 @@ fn read_dec_pairs(c: &mut Cursor<'_>) -> Result<Vec<[Decimal; 2]>, ReadError> {
 
 pub fn read_update<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<Update<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut k, mut k_ts, mut n, mut p_hi, mut p, mut x, mut y) =
@@ -1501,7 +1491,7 @@ pub fn read_update<'a, const GUESS: bool>(
 
 pub fn read_update_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<UpdateNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut k, mut k_ts, mut n, mut p_hi, mut p, mut x, mut y) =
@@ -1797,7 +1787,7 @@ impl BenchOutput for LayersFew<'_> {
 #[inline(always)]
 fn read_layers_matrix<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<Vec<Vec<LayerItem<'a>>>, ReadError> {
   let mut outer = Vec::new();
   let mut omore = c.enter_array()?;
@@ -1893,7 +1883,7 @@ fn read_layers_matrix_num<const GUESS: bool>(
 
 pub fn read_layers<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<Layers<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut body) = (None, None);
@@ -1926,7 +1916,7 @@ pub fn read_layers<'a, const GUESS: bool>(
 #[inline(always)]
 fn read_layers_body<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<LayersBody<'a>, ReadError> {
   let (mut sensor, mut when, mut layers) = (None, None, None);
   let mut more = c.enter_object()?;
@@ -1962,7 +1952,7 @@ fn read_layers_body<'a, const GUESS: bool>(
 
 pub fn read_layers_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<LayersNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut body) = (None, None);
@@ -1995,7 +1985,7 @@ pub fn read_layers_num<'a, const GUESS: bool>(
 #[inline(always)]
 fn read_layers_body_num<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<LayersBodyNum<'a>, ReadError> {
   let (mut sensor, mut when, mut layers) = (None, None, None);
   let mut more = c.enter_object()?;
@@ -2034,7 +2024,7 @@ pub const LAYERS_FEW_MASK: u64 = 1 << 0;
 pub fn read_layers_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<LayersFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? || c.find(&N_STATION_BODY, |i| i == 1)?.is_none() {
@@ -2168,7 +2158,7 @@ macro_rules! define_forty {
     #[inline(always)]
     fn read_forty_body<$a, const GUESS: bool>(
       c: &mut Cursor<$a>,
-      room: &mut &$a mut [MaybeUninit<u8>],
+      room: &mut &$a mut Room,
     ) -> Result<FortyBody<$a>, ReadError> {
       $( let mut $field = None; )+
       let mut more = c.enter_object()?;
@@ -2320,7 +2310,7 @@ impl BenchOutput for FortyFew<'_> {
 
 pub fn read_forty<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<FortyFields<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut kind, mut body) = (None, None);
@@ -2352,7 +2342,7 @@ pub fn read_forty<'a, const GUESS: bool>(
 
 pub fn read_forty_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<FortyFieldsNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut kind, mut body) = (None, None);
@@ -2387,7 +2377,7 @@ pub const FORTY_FEW_MASK: u64 = (1 << 5) | (1 << 15) | (1 << 25) | (1 << 35);
 pub fn read_forty_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<FortyFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? || c.find(&N_KIND_BODY, |i| i == 1)?.is_none() {
@@ -2628,7 +2618,7 @@ impl BenchOutput for EventsFew<'_> {
 #[inline(always)]
 fn read_events_vec<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<Vec<EventItem<'a>>, ReadError> {
   let mut out = Vec::new();
   let mut more = c.enter_array()?;
@@ -2696,7 +2686,7 @@ fn read_events_vec<'a, const GUESS: bool>(
 #[inline(always)]
 fn read_events_vec_num<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<Vec<EventItemNum<'a>>, ReadError> {
   let mut out = Vec::new();
   let mut more = c.enter_array()?;
@@ -2763,7 +2753,7 @@ fn read_events_vec_num<'a, const GUESS: bool>(
 
 pub fn read_events<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<Events<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut body) = (None, None);
@@ -2795,7 +2785,7 @@ pub fn read_events<'a, const GUESS: bool>(
 
 pub fn read_events_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<EventsNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut body) = (None, None);
@@ -2830,7 +2820,7 @@ pub const EVENTS_FEW_MASK: u64 = (1 << 2) | (1 << 3);
 pub fn read_events_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<EventsFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? || c.find(&N_STATION_BODY, |i| i == 1)?.is_none() {
@@ -2994,7 +2984,7 @@ impl BenchOutput for RequestFew<'_> {
 #[inline(always)]
 fn read_vars<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<RequestVars<'a>, ReadError> {
   let (mut id, mut n) = (None, None);
   let mut more = c.enter_object()?;
@@ -3052,7 +3042,7 @@ fn read_vars_num<const GUESS: bool>(c: &mut Cursor<'_>) -> Result<RequestVarsNum
 
 pub fn read_request<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<Request<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut query, mut variables, mut op) = (None, None, None);
@@ -3090,7 +3080,7 @@ pub fn read_request<'a, const GUESS: bool>(
 
 pub fn read_request_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<RequestNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut query, mut variables, mut op) = (None, None, None);
@@ -3131,7 +3121,7 @@ pub const REQUEST_FEW_MASK: u64 = 1 << 2;
 pub fn read_request_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<RequestFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let mut op = None;
@@ -3416,7 +3406,7 @@ impl BenchOutput for AllLevelsFew<'_> {
 #[inline(always)]
 fn read_levels_map<'a>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<Pairs<'a>, ReadError> {
   let mut out = Vec::new();
   let mut more = c.enter_object()?;
@@ -3432,7 +3422,7 @@ fn read_levels_map<'a>(
 #[inline(always)]
 fn read_levels_map_num<'a>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<NumPairs<'a>, ReadError> {
   let mut out = Vec::new();
   let mut more = c.enter_object()?;
@@ -3447,7 +3437,7 @@ fn read_levels_map_num<'a>(
 
 pub fn read_all_levels<'a>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<AllLevels<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut levels) = (None, None);
@@ -3499,7 +3489,7 @@ pub fn read_all_levels<'a>(
 
 pub fn read_all_levels_num<'a>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<AllLevelsNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   let (mut station, mut levels) = (None, None);
@@ -3554,7 +3544,7 @@ pub const LEVELS_FEW_MASK: u64 = 0b1111;
 pub fn read_all_levels_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<AllLevelsFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? || c.find(&N_STATION_BODY, |i| i == 1)?.is_none() {
@@ -3606,7 +3596,7 @@ pub const LEVELS_FEW100_MASK: u128 = (1 << 10) | (1 << 31) | (1 << 52) | (1 << 7
 pub fn read_all_levels_few100<'a>(
   text: &'a str,
   selected: u128,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<AllLevelsFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_object()? || c.find(&N_STATION_BODY, |i| i == 1)?.is_none() {
@@ -3809,7 +3799,7 @@ impl BenchOutput for StationsFew<'_> {
 #[inline(always)]
 fn read_register_wrap<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<RegisterWrap<'a>, ReadError> {
   let mut register = None;
   let mut more = c.enter_object()?;
@@ -3832,7 +3822,7 @@ fn read_register_wrap<'a, const GUESS: bool>(
 #[inline(always)]
 fn read_register_items<'a, const GUESS: bool>(
   c: &mut Cursor<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
+  room: &mut &'a mut Room,
 ) -> Result<Vec<RegisterItem<'a>>, ReadError> {
   let mut out = Vec::new();
   let mut more = c.enter_array()?;
@@ -3874,7 +3864,7 @@ fn read_register_items<'a, const GUESS: bool>(
 
 pub fn read_stations<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<Stations<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_array()? {
@@ -3899,7 +3889,7 @@ pub fn read_stations<'a, const GUESS: bool>(
 
 pub fn read_stations_num<'a, const GUESS: bool>(
   text: &'a str,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<StationsNum<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_array()? {
@@ -3925,7 +3915,7 @@ pub fn read_stations_num<'a, const GUESS: bool>(
 pub fn read_stations_few<'a>(
   text: &'a str,
   selected: u64,
-  mut room: &'a mut [MaybeUninit<u8>],
+  mut room: &'a mut Room,
 ) -> Result<StationsFew<'a>, ReadError> {
   let mut c = Cursor::new(text, Limits::new());
   if !c.enter_array()? {

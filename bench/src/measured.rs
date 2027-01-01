@@ -5,7 +5,7 @@
 
 use std::mem::MaybeUninit;
 
-use jsontext::{Checked, Cursor, Error, Limits};
+use jsontext::{Checked, Cursor, Error, Limits, Room};
 use serde::de::IgnoredAny;
 
 use crate::shapes::{self, ReadError};
@@ -98,7 +98,7 @@ macro_rules! def_all_readers {
       text: &'a str,
       room: &'a mut [MaybeUninit<u8>],
     ) -> Result<$ty_mod::$ty_name<'a>, ReadError> {
-      $rd_mod::$rd_name::<true>(text, room)
+      $rd_mod::$rd_name::<true>(text, Room::uninit(room))
     }
 
     #[inline(never)]
@@ -106,7 +106,7 @@ macro_rules! def_all_readers {
       text: &'a str,
       room: &'a mut [MaybeUninit<u8>],
     ) -> Result<$ty_mod::$ty_name<'a>, ReadError> {
-      $rd_mod::$rd_name::<false>(text, room)
+      $rd_mod::$rd_name::<false>(text, Room::uninit(room))
     }
 
     #[inline(never)]
@@ -134,7 +134,7 @@ macro_rules! def_num_readers {
       text: &'a str,
       room: &'a mut [MaybeUninit<u8>],
     ) -> Result<$ty_mod::$ty_name<'a>, ReadError> {
-      $rd_mod::$rd_name::<true>(text, room)
+      $rd_mod::$rd_name::<true>(text, Room::uninit(room))
     }
 
     #[inline(never)]
@@ -164,7 +164,7 @@ macro_rules! def_few_readers {
       selected: $mask_ty,
       room: &'a mut [MaybeUninit<u8>],
     ) -> Result<$ty_mod::$ty_name<'a>, ReadError> {
-      $rd_mod::$rd_name(text, selected, room)
+      $rd_mod::$rd_name(text, selected, Room::uninit(room))
     }
 
     #[inline(never)]
@@ -521,7 +521,7 @@ pub fn measured_read_all_texts_levels_jsontext<'a>(
   text: &'a str,
   room: &'a mut [MaybeUninit<u8>],
 ) -> Result<shapes::AllLevels<'a>, ReadError> {
-  shapes::read_all_levels(text, room)
+  shapes::read_all_levels(text, Room::uninit(room))
 }
 
 #[inline(never)]
@@ -543,7 +543,7 @@ pub fn measured_read_all_numbers_levels_jsontext<'a>(
   text: &'a str,
   room: &'a mut [MaybeUninit<u8>],
 ) -> Result<shapes::AllLevelsNum<'a>, ReadError> {
-  shapes::read_all_levels_num(text, room)
+  shapes::read_all_levels_num(text, Room::uninit(room))
 }
 
 #[inline(never)]
@@ -575,7 +575,7 @@ pub fn measured_read_few100_levels_jsontext<'a>(
   selected: u128,
   room: &'a mut [MaybeUninit<u8>],
 ) -> Result<shapes::AllLevelsFew<'a>, ReadError> {
-  shapes::read_all_levels_few100(text, selected, room)
+  shapes::read_all_levels_few100(text, selected, Room::uninit(room))
 }
 
 // stations

@@ -1,8 +1,7 @@
 use std::borrow::Cow;
 use std::fmt;
-use std::mem::MaybeUninit;
 
-use jsontext::{Digits, Text};
+use jsontext::{Digits, Room, Text};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, Visitor};
 
 /// Borrowed-when-unescaped string wrapper that borrows even inside containers (`Vec`, arrays,
@@ -58,7 +57,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for Str<'a> {
 /// Converts a `jsontext::Text` to `Str<'a>`: borrowed directly from the input when plain, or
 /// decoded into the caller's reusable buffer via [`Text::unescape`] when escaped.
 #[inline(always)]
-pub fn text_to_str<'a>(text: Text<'a>, room: &mut &'a mut [MaybeUninit<u8>]) -> Option<Str<'a>> {
+pub fn text_to_str<'a>(text: Text<'a>, room: &mut &'a mut Room) -> Option<Str<'a>> {
   if !text.is_escaped() {
     return Some(Str(Cow::Borrowed(text.raw())));
   }
@@ -66,11 +65,8 @@ pub fn text_to_str<'a>(text: Text<'a>, room: &mut &'a mut [MaybeUninit<u8>]) -> 
 }
 
 #[cold]
-fn text_to_str_escaped<'a>(
-  text: Text<'a>,
-  room: &mut &'a mut [MaybeUninit<u8>],
-) -> Option<Str<'a>> {
-  let spare = std::mem::take(room);
+fn text_to_str_escaped<'a>(text: Text<'a>, room: &mut &'a mut Room) -> Option<Str<'a>> {
+  let spare = std::mem::replace(room, Room::uninit(&mut []));
   let (written, rest) = text.unescape(spare)?;
   *room = rest;
   Some(Str(Cow::Borrowed(written)))
