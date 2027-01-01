@@ -190,6 +190,67 @@ fn text_at_every_word_simd_and_tail_position() {
 }
 
 #[test]
+fn text_matches_byte_loop_across_lengths_and_tiers() {
+  let current = Tier::current();
+  let mut tiers = std::vec![current];
+  for kind in [
+    TierKind::Avx2,
+    TierKind::Sse2,
+    TierKind::Neon,
+    TierKind::Scalar,
+  ] {
+    let tier = current.at_most(kind);
+    if !tiers.contains(&tier) {
+      tiers.push(tier);
+    }
+  }
+  let lengths: std::vec::Vec<usize> = if cfg!(miri) {
+    std::vec![
+      0, 1, 7, 8, 16, 24, 31, 32, 33, 42, 48, 63, 64, 65, 66, 95, 96, 97, 128, 130, 197, 200
+    ]
+  } else {
+    (0..=200).collect()
+  };
+  let stops: &[u8] = if cfg!(miri) {
+    &[b'"', b'\\', 0x1F]
+  } else {
+    &[b'"', b'\\', 0x00, 0x0A, 0x1F]
+  };
+  for length in lengths {
+    let mut bytes = b"a".repeat(length);
+    for &tier in &tiers {
+      assert_eq!(
+        text_with(&bytes, 0, Some(tier)),
+        length,
+        "no stop len={length} tier={tier:?}"
+      );
+      assert_eq!(text(&bytes, 0), length, "no stop len={length}");
+    }
+    let step = if cfg!(miri) && length > 32 { 7 } else { 1 };
+    for at in (0..length).step_by(step) {
+      for &stop in stops {
+        bytes[at] = stop;
+        let expected = bytes.iter().position(|&b| is_stop(b)).unwrap_or(length);
+        assert_eq!(expected, at);
+        for &tier in &tiers {
+          assert_eq!(
+            text_with(&bytes, 0, Some(tier)),
+            expected,
+            "len={length} at={at} stop={stop:#04x} tier={tier:?}"
+          );
+        }
+        assert_eq!(
+          text(&bytes, 0),
+          expected,
+          "len={length} at={at} stop={stop:#04x}"
+        );
+      }
+      bytes[at] = b'a';
+    }
+  }
+}
+
+#[test]
 fn a_place_behind_the_end_stays() {
   for (scan, _) in SCANS {
     assert_eq!(scan(b"ab", 3), 3);
