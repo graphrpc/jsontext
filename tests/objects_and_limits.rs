@@ -2,8 +2,8 @@
 
 use jsontext::{Checked, Cursor, Error, ErrorKind, Key, Limits, Names, Word};
 
-fn fault(error: Error) -> (ErrorKind, usize) {
-  (error.kind(), error.offset())
+fn fault_of<T>(result: Result<T, Error>) -> Option<(ErrorKind, usize)> {
+  result.err().map(|error| (error.kind(), error.offset()))
 }
 
 #[test]
@@ -158,9 +158,9 @@ fn sibling_containers_at_depth_limit_and_recovery_after_too_deep() {
   let mut cursor = Cursor::new(doc, limits);
   assert_eq!(cursor.enter_array(), Ok(true));
   assert_eq!((cursor.at(), cursor.depth()), (1, 1));
-  assert_eq!(cursor.check().map_err(fault), Err((ErrorKind::TooDeep, 2)));
+  assert_eq!(fault_of(cursor.check()), Some((ErrorKind::TooDeep, 2)));
   assert_eq!((cursor.at(), cursor.depth()), (1, 1));
-  assert_eq!(cursor.pass().map_err(fault), Err((ErrorKind::TooDeep, 2)));
+  assert_eq!(fault_of(cursor.pass()), Some((ErrorKind::TooDeep, 2)));
   assert_eq!((cursor.at(), cursor.depth()), (1, 1));
 
   // Entering the inner array succeeds at depth 2, and entering its child fails at depth 2 -> 3
@@ -168,8 +168,8 @@ fn sibling_containers_at_depth_limit_and_recovery_after_too_deep() {
   assert_eq!(cursor.enter_array(), Ok(true));
   assert_eq!((cursor.at(), cursor.depth()), (2, 2));
   assert_eq!(
-    cursor.enter_array().map_err(fault),
-    Err((ErrorKind::TooDeep, 2))
+    fault_of(cursor.enter_array()),
+    Some((ErrorKind::TooDeep, 2))
   );
   assert_eq!((cursor.at(), cursor.depth()), (2, 2));
 }
@@ -182,8 +182,8 @@ fn text_and_number_length_limits_exact_boundaries_and_pass_exemption() {
   assert_eq!(ok_plain.text().unwrap().raw(), "123456");
   let mut bad_plain = Cursor::new(r#""1234567""#, text_limits);
   assert_eq!(
-    bad_plain.text().map_err(fault),
-    Err((ErrorKind::TextTooLong, 0))
+    fault_of(bad_plain.text()),
+    Some((ErrorKind::TextTooLong, 0))
   );
   assert_eq!(bad_plain.at(), 0);
 
@@ -191,13 +191,10 @@ fn text_and_number_length_limits_exact_boundaries_and_pass_exemption() {
   let mut ok_esc = Cursor::new(r#""\u0061""#, text_limits);
   assert!(ok_esc.text().unwrap().is("a"));
   let mut bad_esc = Cursor::new(r#""\u0061x""#, text_limits);
+  assert_eq!(fault_of(bad_esc.text()), Some((ErrorKind::TextTooLong, 0)));
   assert_eq!(
-    bad_esc.text().map_err(fault),
-    Err((ErrorKind::TextTooLong, 0))
-  );
-  assert_eq!(
-    Checked::new(r#""\u0061x""#, text_limits).map_err(fault),
-    Err((ErrorKind::TextTooLong, 0))
+    fault_of(Checked::new(r#""\u0061x""#, text_limits)),
+    Some((ErrorKind::TextTooLong, 0))
   );
 
   // Key length boundary.
@@ -206,10 +203,7 @@ fn text_and_number_length_limits_exact_boundaries_and_pass_exemption() {
   assert_eq!(ok_key.key().unwrap().raw(), "123456");
   let mut bad_key = Cursor::new(r#"{"1234567":0}"#, text_limits);
   assert_eq!(bad_key.enter_object(), Ok(true));
-  assert_eq!(
-    bad_key.key().map_err(fault),
-    Err((ErrorKind::TextTooLong, 1))
-  );
+  assert_eq!(fault_of(bad_key.key()), Some((ErrorKind::TextTooLong, 1)));
   assert_eq!((bad_key.at(), bad_key.depth()), (1, 1));
 
   // Number limits count characters excluding quotes across bare, quoted, int, digits, and check.
@@ -240,53 +234,46 @@ fn text_and_number_length_limits_exact_boundaries_and_pass_exemption() {
   );
   assert!(Checked::new("1234", num_limits).is_ok());
 
-  for (input, bare_err, quoted_err) in [("12345", true, false), ("\"12345\"", false, true)] {
-    if bare_err {
-      assert_eq!(
-        Cursor::new(input, num_limits).number().map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-      assert_eq!(
-        Cursor::new(input, num_limits).int::<u32>().map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-      assert_eq!(
-        Cursor::new(input, num_limits)
-          .digits::<u64>()
-          .map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-      assert_eq!(
-        Checked::new(input, num_limits).map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-    }
-    if quoted_err {
-      assert_eq!(
-        Cursor::new(input, num_limits)
-          .quoted_number()
-          .map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-      assert_eq!(
-        Cursor::new(input, num_limits)
-          .quoted_int::<u32>()
-          .map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-      assert_eq!(
-        Cursor::new(input, num_limits)
-          .quoted_digits::<u64>()
-          .map_err(fault),
-        Err((ErrorKind::NumberTooLong, 0))
-      );
-    }
-  }
+  assert_eq!(
+    fault_of(Cursor::new("12345", num_limits).number()),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
+  assert_eq!(
+    fault_of(Cursor::new("12345", num_limits).int::<u32>()),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
+  assert_eq!(
+    fault_of(Cursor::new("12345", num_limits).digits::<u64>()),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
+  assert_eq!(
+    fault_of(Checked::new("12345", num_limits)),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
 
-  // `pass` is exempt from text and number length limits.
+  assert_eq!(
+    fault_of(Cursor::new("\"12345\"", num_limits).quoted_number()),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
+  assert_eq!(
+    fault_of(Cursor::new("\"12345\"", num_limits).quoted_int::<u32>()),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
+  assert_eq!(
+    fault_of(Cursor::new("\"12345\"", num_limits).quoted_digits::<u64>()),
+    Some((ErrorKind::NumberTooLong, 0))
+  );
+
+  // `pass` is exempt from text and number length limits for containers and scalars alike.
   let tight = Limits::new().with_text(2).with_number(2);
   let long_doc = r#"{"long_key_exceeding_limit":"long_string_value","num":1234567890}"#;
   let mut cursor = Cursor::new(long_doc, tight);
   assert_eq!(cursor.pass(), Ok(()));
   assert_eq!(cursor.end(), Ok(()));
+
+  for scalar in [r#""long_string_value""#, "1234567890"] {
+    let mut scalar_cursor = Cursor::new(scalar, tight);
+    assert_eq!(scalar_cursor.pass(), Ok(()));
+    assert_eq!(scalar_cursor.end(), Ok(()));
+  }
 }

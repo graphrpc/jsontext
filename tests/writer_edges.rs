@@ -17,7 +17,7 @@ fn roundtrip_text(input: &str) {
 
   let mut decode_buf = vec![MaybeUninit::uninit(); input.len()];
   let (decoded, spare) = parsed.unescape(Room::uninit(&mut decode_buf)).unwrap();
-  assert_eq!(&*decoded, input);
+  assert_eq!(decoded, input);
   assert!(spare.is_empty());
 }
 
@@ -82,7 +82,7 @@ fn long_strings_with_late_escapes_at_exact_capacity_and_rollback() {
       writer.text(&input).unwrap();
       writer.raw("]").unwrap();
       let rendered = writer.finish();
-      assert_eq!(&*rendered, expected.as_str());
+      assert_eq!(rendered, expected.as_str());
 
       let mut cursor = Cursor::new(rendered, Limits::new());
       assert_eq!(cursor.enter_array(), Ok(true));
@@ -107,9 +107,10 @@ fn long_strings_with_late_escapes_at_exact_capacity_and_rollback() {
 fn integer_writer_powers_of_two_and_ten_boundaries() {
   macro_rules! check_unsigned {
     ($ty:ty, $bits:expr) => {{
+      let one: $ty = 1;
       let mut values: Vec<$ty> = vec![0, 1, <$ty>::MAX];
       for shift in 1u32..$bits {
-        let p = (1 as $ty) << shift;
+        let p = one << shift;
         values.push(p - 1);
         values.push(p);
         if let Some(plus) = p.checked_add(1) {
@@ -131,14 +132,15 @@ fn integer_writer_powers_of_two_and_ten_boundaries() {
         let mut writer = Writer::new(Room::uninit(&mut buf));
         writer.int(value).unwrap();
         let out = writer.finish();
-        assert_eq!(out, expected);
+        assert_eq!(out, expected.as_str());
         assert_eq!(Cursor::new(out, Limits::new()).int::<$ty>(), Ok(value));
 
         let mut qbuf = [MaybeUninit::uninit(); 64];
         let mut qwriter = Writer::new(Room::uninit(&mut qbuf));
         qwriter.quoted_int(value).unwrap();
         let qout = qwriter.finish();
-        assert_eq!(qout, format!("\"{expected}\""));
+        let qexpected = format!("\"{expected}\"");
+        assert_eq!(qout, qexpected.as_str());
         assert_eq!(
           Cursor::new(qout, Limits::new()).quoted_int::<$ty>(),
           Ok(value)
@@ -149,9 +151,10 @@ fn integer_writer_powers_of_two_and_ten_boundaries() {
 
   macro_rules! check_signed {
     ($ty:ty, $bits:expr) => {{
+      let one: $ty = 1;
       let mut values: Vec<$ty> = vec![0, 1, -1, <$ty>::MIN, <$ty>::MAX];
       for shift in 1u32..($bits - 1) {
-        let p = (1 as $ty) << shift;
+        let p = one << shift;
         values.extend([p - 1, p, -p, -p + 1]);
         if let Some(plus) = p.checked_add(1) {
           values.push(plus);
@@ -174,8 +177,19 @@ fn integer_writer_powers_of_two_and_ten_boundaries() {
         let mut writer = Writer::new(Room::uninit(&mut buf));
         writer.int(value).unwrap();
         let out = writer.finish();
-        assert_eq!(out, expected);
+        assert_eq!(out, expected.as_str());
         assert_eq!(Cursor::new(out, Limits::new()).int::<$ty>(), Ok(value));
+
+        let mut qbuf = [MaybeUninit::uninit(); 64];
+        let mut qwriter = Writer::new(Room::uninit(&mut qbuf));
+        qwriter.quoted_int(value).unwrap();
+        let qout = qwriter.finish();
+        let qexpected = format!("\"{expected}\"");
+        assert_eq!(qout, qexpected.as_str());
+        assert_eq!(
+          Cursor::new(qout, Limits::new()).quoted_int::<$ty>(),
+          Ok(value)
+        );
       }
     }};
   }
@@ -196,7 +210,7 @@ fn integer_writer_powers_of_two_and_ten_boundaries() {
 fn compact_containers_duplicate_keys_and_scalar_roots_roundtrip() {
   // Scalar roots.
   let roots: &[(&str, fn(&mut Writer<'_>) -> Result<(), Full>)] = &[
-    ("null", |w| w.null()),
+    ("null", Writer::null),
     ("true", |w| w.bool(true)),
     ("false", |w| w.bool(false)),
     ("-42", |w| w.int(-42i32)),

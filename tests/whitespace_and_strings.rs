@@ -4,8 +4,8 @@ use core::mem::MaybeUninit;
 
 use jsontext::{Checked, Cursor, Error, ErrorKind, Limits, Piece, Room};
 
-fn fault(error: Error) -> (ErrorKind, usize) {
-  (error.kind(), error.offset())
+fn fault_of<T>(result: Result<T, Error>) -> Option<(ErrorKind, usize)> {
+  result.err().map(|error| (error.kind(), error.offset()))
 }
 
 #[test]
@@ -42,8 +42,8 @@ fn whitespace_runs_across_block_alignments_stop_at_token() {
     let mut cursor = Cursor::new(&input, Limits::new());
     assert_eq!(cursor.at(), input.len());
     assert_eq!(
-      cursor.check().map_err(fault),
-      Err((ErrorKind::UnexpectedEnd, input.len()))
+      fault_of(cursor.check()),
+      Some((ErrorKind::UnexpectedEnd, input.len()))
     );
   }
 }
@@ -72,8 +72,8 @@ fn non_rfc_whitespace_and_controls_outside_strings_rejected() {
   ];
   for &(input, offset) in bad_outside {
     assert_eq!(
-      Checked::new(input, Limits::new()).map_err(fault),
-      Err((ErrorKind::UnexpectedByte, offset)),
+      fault_of(Checked::new(input, Limits::new())),
+      Some((ErrorKind::UnexpectedByte, offset)),
       "{input:?}"
     );
   }
@@ -85,8 +85,8 @@ fn non_rfc_whitespace_and_controls_outside_strings_rejected() {
     ("1\u{feff}", 1),
   ] {
     assert_eq!(
-      Checked::new(input, Limits::new()).map_err(fault),
-      Err((ErrorKind::TrailingContent, offset)),
+      fault_of(Checked::new(input, Limits::new())),
+      Some((ErrorKind::TrailingContent, offset)),
       "{input:?}"
     );
   }
@@ -109,8 +109,8 @@ fn comments_outside_strings_rejected_everywhere() {
   ];
   for &(input, kind, offset) in rejected {
     assert_eq!(
-      Checked::new(input, Limits::new()).map_err(fault),
-      Err((kind, offset)),
+      fault_of(Checked::new(input, Limits::new())),
+      Some((kind, offset)),
       "{input:?}"
     );
   }
@@ -143,8 +143,8 @@ fn non_utf8_encodings_and_boms_rejected() {
   for &(bytes, offset) in embedded_nul {
     let mut cursor = Cursor::from_utf8(bytes, Limits::new()).unwrap();
     assert_eq!(
-      cursor.check().map_err(fault),
-      Err((ErrorKind::UnexpectedByte, offset)),
+      fault_of(cursor.check()),
+      Some((ErrorKind::UnexpectedByte, offset)),
       "{bytes:?}"
     );
   }
@@ -204,7 +204,7 @@ fn consecutive_and_mixed_case_surrogate_pairs_decode_exact_utf8() {
 
   let mut room = vec![MaybeUninit::uninit(); expected.len()];
   let (unescaped, spare) = text.unescape(Room::uninit(&mut room)).unwrap();
-  assert_eq!(&*unescaped, expected);
+  assert_eq!(unescaped, expected);
   assert!(spare.is_empty());
 
   let mut cursor_with = Cursor::new(input, Limits::new());
@@ -229,7 +229,7 @@ fn raw_and_escaped_special_scalars_preserved_verbatim() {
   assert!(text.is(raw_expected));
   let mut room = vec![MaybeUninit::uninit(); raw_expected.len()];
   let (decoded, spare) = text.unescape(Room::uninit(&mut room)).unwrap();
-  assert_eq!(&*decoded, raw_expected);
+  assert_eq!(decoded, raw_expected);
   assert!(spare.is_empty());
 
   let escaped_input =
@@ -242,7 +242,7 @@ fn raw_and_escaped_special_scalars_preserved_verbatim() {
   assert!(text.is(escaped_expected));
   let mut room = vec![MaybeUninit::uninit(); escaped_expected.len()];
   let (decoded, spare) = text.unescape(Room::uninit(&mut room)).unwrap();
-  assert_eq!(&*decoded, escaped_expected);
+  assert_eq!(decoded, escaped_expected);
   assert!(spare.is_empty());
 }
 
@@ -269,16 +269,14 @@ fn unescaped_control_bytes_rejected_at_earliest_offset_across_blocks() {
       let mut value_input = format!("\"{prefix}");
       value_input.push(char::from(ctrl));
       value_input.push_str("tail\"");
-      let expected = Err((ErrorKind::ControlCharacter, 1 + prefix_len));
+      let expected = Some((ErrorKind::ControlCharacter, 1 + prefix_len));
       assert_eq!(
-        Cursor::new(&value_input, Limits::new())
-          .text()
-          .map_err(fault),
+        fault_of(Cursor::new(&value_input, Limits::new()).text()),
         expected,
         "prefix_len={prefix_len} ctrl={ctrl:#04x}"
       );
       assert_eq!(
-        Checked::new(&value_input, Limits::new()).map_err(fault),
+        fault_of(Checked::new(&value_input, Limits::new())),
         expected,
         "check prefix_len={prefix_len} ctrl={ctrl:#04x}"
       );
@@ -287,8 +285,8 @@ fn unescaped_control_bytes_rejected_at_earliest_offset_across_blocks() {
       let mut cursor = Cursor::new(&key_input, Limits::new());
       assert_eq!(cursor.enter_object(), Ok(true));
       assert_eq!(
-        cursor.key().map_err(fault),
-        Err((ErrorKind::ControlCharacter, 2 + prefix_len)),
+        fault_of(cursor.key()),
+        Some((ErrorKind::ControlCharacter, 2 + prefix_len)),
         "key prefix_len={prefix_len} ctrl={ctrl:#04x}"
       );
     }
@@ -303,8 +301,8 @@ fn unescaped_control_bytes_rejected_at_earliest_offset_across_blocks() {
       "z".repeat(10)
     );
     assert_eq!(
-      Cursor::new(&input, Limits::new()).text().map_err(fault),
-      Err((ErrorKind::ControlCharacter, 1 + first_pos)),
+      fault_of(Cursor::new(&input, Limits::new()).text()),
+      Some((ErrorKind::ControlCharacter, 1 + first_pos)),
       "first_pos={first_pos}"
     );
   }
@@ -331,10 +329,8 @@ fn overlong_utf8_sequences_rejected_at_exact_offset() {
       bytes.extend_from_slice(seq);
       bytes.push(b'"');
       assert_eq!(
-        Cursor::from_utf8(&bytes, Limits::new())
-          .map(drop)
-          .map_err(fault),
-        Err((ErrorKind::InvalidUtf8, 1 + prefix_len)),
+        fault_of(Cursor::from_utf8(&bytes, Limits::new())),
+        Some((ErrorKind::InvalidUtf8, 1 + prefix_len)),
         "seq={seq:?} prefix_len={prefix_len}"
       );
     }
@@ -358,10 +354,8 @@ fn raw_utf8_surrogates_and_above_max_scalar_rejected_with_valid_neighbors() {
     bytes.extend_from_slice(seq);
     bytes.extend_from_slice(b"\"}");
     assert_eq!(
-      Cursor::from_utf8(&bytes, Limits::new())
-        .map(drop)
-        .map_err(fault),
-      Err((ErrorKind::InvalidUtf8, 6)),
+      fault_of(Cursor::from_utf8(&bytes, Limits::new())),
+      Some((ErrorKind::InvalidUtf8, 6)),
       "seq={seq:?}"
     );
   }
@@ -405,10 +399,8 @@ fn truncated_utf8_sequences_rejected_across_block_boundaries() {
       quoted.extend_from_slice(seq);
       quoted.push(b'"');
       assert_eq!(
-        Cursor::from_utf8(&quoted, Limits::new())
-          .map(drop)
-          .map_err(fault),
-        Err((ErrorKind::InvalidUtf8, 1 + prefix_len)),
+        fault_of(Cursor::from_utf8(&quoted, Limits::new())),
+        Some((ErrorKind::InvalidUtf8, 1 + prefix_len)),
         "quoted seq={seq:?} prefix_len={prefix_len}"
       );
 
@@ -418,10 +410,8 @@ fn truncated_utf8_sequences_rejected_across_block_boundaries() {
       at_eof.extend(core::iter::repeat_n(b'x', prefix_len));
       at_eof.extend_from_slice(seq);
       assert_eq!(
-        Cursor::from_utf8(&at_eof, Limits::new())
-          .map(drop)
-          .map_err(fault),
-        Err((ErrorKind::InvalidUtf8, 1 + prefix_len)),
+        fault_of(Cursor::from_utf8(&at_eof, Limits::new())),
+        Some((ErrorKind::InvalidUtf8, 1 + prefix_len)),
         "eof seq={seq:?} prefix_len={prefix_len}"
       );
     }

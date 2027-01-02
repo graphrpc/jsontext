@@ -2,8 +2,8 @@
 
 use jsontext::{Checked, Cursor, Digits, Error, ErrorKind, Limits};
 
-fn fault(error: Error) -> (ErrorKind, usize) {
-  (error.kind(), error.offset())
+fn fault_of<T>(result: Result<T, Error>) -> Option<(ErrorKind, usize)> {
+  result.err().map(|error| (error.kind(), error.offset()))
 }
 
 #[test]
@@ -20,37 +20,32 @@ fn malformed_fraction_or_exponent_precedes_integer_overflow() {
   ];
   for &(raw, offset_in_num) in cases {
     let in_array = format!("[{raw}]");
-    let expected = Err((ErrorKind::InvalidNumber, 1 + offset_in_num));
+    let expected = Some((ErrorKind::InvalidNumber, 1 + offset_in_num));
 
     let mut c_int = Cursor::new(&in_array, Limits::new());
     assert_eq!(c_int.enter_array(), Ok(true));
-    assert_eq!(c_int.int::<u64>().map_err(fault), expected, "u64 {raw}");
+    assert_eq!(fault_of(c_int.int::<u64>()), expected, "u64 {raw}");
     assert_eq!((c_int.at(), c_int.depth()), (1, 1));
 
     let mut c_u128 = Cursor::new(&in_array, Limits::new());
     assert_eq!(c_u128.enter_array(), Ok(true));
-    assert_eq!(c_u128.int::<u128>().map_err(fault), expected, "u128 {raw}");
+    assert_eq!(fault_of(c_u128.int::<u128>()), expected, "u128 {raw}");
     assert_eq!((c_u128.at(), c_u128.depth()), (1, 1));
 
     let mut c_digits = Cursor::new(&in_array, Limits::new());
     assert_eq!(c_digits.enter_array(), Ok(true));
-    assert_eq!(
-      c_digits.digits::<u64>().map_err(fault),
-      expected,
-      "digits {raw}"
-    );
+    assert_eq!(fault_of(c_digits.digits::<u64>()), expected, "digits {raw}");
     assert_eq!((c_digits.at(), c_digits.depth()), (1, 1));
 
     let mut c_num = Cursor::new(&in_array, Limits::new());
     assert_eq!(c_num.enter_array(), Ok(true));
-    assert_eq!(c_num.number().map_err(fault), expected, "number {raw}");
+    assert_eq!(fault_of(c_num.number()), expected, "number {raw}");
 
     let quoted = format!("\"{raw}\"");
-    let expected_quoted = Err((ErrorKind::InvalidNumber, 1 + offset_in_num));
     let mut c_qint = Cursor::new(&quoted, Limits::new());
     assert_eq!(
-      c_qint.quoted_int::<u128>().map_err(fault),
-      expected_quoted,
+      fault_of(c_qint.quoted_int::<u128>()),
+      expected,
       "quoted_int {raw}"
     );
     assert_eq!(c_qint.at(), 0);
@@ -77,8 +72,8 @@ fn non_rfc_number_extensions_rejected() {
   ];
   for &(input, kind, offset) in root_rejected {
     assert_eq!(
-      Checked::new(input, Limits::new()).map_err(fault),
-      Err((kind, offset)),
+      fault_of(Checked::new(input, Limits::new())),
+      Some((kind, offset)),
       "root {input:?}"
     );
   }
@@ -94,10 +89,8 @@ fn non_rfc_number_extensions_rejected() {
   ] {
     let quoted = format!("\"{raw}\"");
     assert_eq!(
-      Cursor::new(&quoted, Limits::new())
-        .quoted_number()
-        .map_err(fault),
-      Err((ErrorKind::InvalidNumber, offset)),
+      fault_of(Cursor::new(&quoted, Limits::new()).quoted_number()),
+      Some((ErrorKind::InvalidNumber, offset)),
       "quoted {raw:?}"
     );
   }
@@ -116,24 +109,22 @@ fn trailing_bytes_after_numbers_and_huge_exponents_rejected() {
   ];
   for &(input, bad_at) in cases {
     assert_eq!(
-      Checked::new(input, Limits::new()).map_err(fault),
-      Err((ErrorKind::TrailingContent, bad_at)),
+      fault_of(Checked::new(input, Limits::new())),
+      Some((ErrorKind::TrailingContent, bad_at)),
       "root check {input:?}"
     );
 
     let in_array = format!("[{input}]");
     assert_eq!(
-      Checked::new(&in_array, Limits::new()).map_err(fault),
-      Err((ErrorKind::UnexpectedByte, 1 + bad_at)),
+      fault_of(Checked::new(&in_array, Limits::new())),
+      Some((ErrorKind::UnexpectedByte, 1 + bad_at)),
       "array check {input:?}"
     );
 
     let quoted = format!("\"{input}\"");
     assert_eq!(
-      Cursor::new(&quoted, Limits::new())
-        .quoted_number()
-        .map_err(fault),
-      Err((ErrorKind::InvalidNumber, 1 + bad_at)),
+      fault_of(Cursor::new(&quoted, Limits::new()).quoted_number()),
+      Some((ErrorKind::InvalidNumber, 1 + bad_at)),
       "quoted {input:?}"
     );
   }
@@ -163,6 +154,16 @@ fn negative_zero_sign_preserved_across_exponents_and_rejected_unsigned() {
       "bare u64 {text}"
     );
 
+    let padded = format!("{text}                ");
+    let mut wide = Cursor::new(&padded, Limits::new());
+    let wgot = wide.digits::<u64>().unwrap();
+    assert_eq!(wide.end(), Ok(()));
+    assert_eq!(
+      wgot,
+      Digits::new(true, 0u64, expected_scale),
+      "padded u64 {text}"
+    );
+
     let quoted = format!("\"{text}\"");
     let mut q = Cursor::new(&quoted, Limits::new());
     let qgot = q.quoted_digits::<u128>().unwrap();
@@ -185,10 +186,10 @@ fn negative_zero_sign_preserved_across_exponents_and_rejected_unsigned() {
   macro_rules! check_unsigned {
     ($($ty:ty),*) => {$({
       let mut c = Cursor::new("-0", Limits::new());
-      assert_eq!(c.int::<$ty>().map_err(fault), Err((ErrorKind::OutOfRange, 0)));
+      assert_eq!(fault_of(c.int::<$ty>()), Some((ErrorKind::OutOfRange, 0)));
       assert_eq!(c.at(), 0);
       let mut q = Cursor::new("\"-0\"", Limits::new());
-      assert_eq!(q.quoted_int::<$ty>().map_err(fault), Err((ErrorKind::OutOfRange, 0)));
+      assert_eq!(fault_of(q.quoted_int::<$ty>()), Some((ErrorKind::OutOfRange, 0)));
       assert_eq!(q.at(), 0);
     })*};
   }
@@ -203,31 +204,31 @@ fn zero_exponent_and_negative_zero_fraction_rejected_as_integers() {
   ] {
     let mut c_i64 = Cursor::new(text, Limits::new());
     assert_eq!(
-      c_i64.int::<i64>().map_err(fault),
-      Err((ErrorKind::NotAnInteger, 0)),
+      fault_of(c_i64.int::<i64>()),
+      Some((ErrorKind::NotAnInteger, 0)),
       "i64 {text}"
     );
     assert_eq!(c_i64.at(), 0);
 
     let mut c_u64 = Cursor::new(text, Limits::new());
     assert_eq!(
-      c_u64.int::<u64>().map_err(fault),
-      Err((ErrorKind::NotAnInteger, 0)),
+      fault_of(c_u64.int::<u64>()),
+      Some((ErrorKind::NotAnInteger, 0)),
       "u64 {text}"
     );
 
     let mut c_i128 = Cursor::new(text, Limits::new());
     assert_eq!(
-      c_i128.int::<i128>().map_err(fault),
-      Err((ErrorKind::NotAnInteger, 0)),
+      fault_of(c_i128.int::<i128>()),
+      Some((ErrorKind::NotAnInteger, 0)),
       "i128 {text}"
     );
 
     let quoted = format!("\"{text}\"");
     let mut c_quoted = Cursor::new(&quoted, Limits::new());
     assert_eq!(
-      c_quoted.quoted_int::<i64>().map_err(fault),
-      Err((ErrorKind::NotAnInteger, 0)),
+      fault_of(c_quoted.quoted_int::<i64>()),
+      Some((ErrorKind::NotAnInteger, 0)),
       "quoted i64 {text}"
     );
     assert_eq!(c_quoted.at(), 0);
@@ -287,20 +288,20 @@ fn long_numbers_swept_across_sixty_four_byte_alignments() {
 #[test]
 fn comma_not_accepted_as_decimal_separator() {
   assert_eq!(
-    Checked::new("1,5", Limits::new()).map_err(fault),
-    Err((ErrorKind::TrailingContent, 1))
+    fault_of(Checked::new("1,5", Limits::new())),
+    Some((ErrorKind::TrailingContent, 1))
   );
   let mut cursor = Cursor::new("1,5", Limits::new());
   assert_eq!(cursor.digits::<u64>(), Ok(Digits::new(false, 1, 0)));
   assert_eq!(
-    cursor.end().map_err(fault),
-    Err((ErrorKind::TrailingContent, 1))
+    fault_of(cursor.end()),
+    Some((ErrorKind::TrailingContent, 1))
   );
 
   let mut quoted = Cursor::new("\"1,5\"", Limits::new());
   assert_eq!(
-    quoted.quoted_digits::<u64>().map_err(fault),
-    Err((ErrorKind::InvalidNumber, 2))
+    fault_of(quoted.quoted_digits::<u64>()),
+    Some((ErrorKind::InvalidNumber, 2))
   );
   assert_eq!(quoted.at(), 0);
 }
@@ -319,20 +320,20 @@ fn trailing_identifier_bytes_after_literals_rejected() {
   ];
   for &(input, offset) in cases {
     assert_eq!(
-      Checked::new(input, Limits::new()).map_err(fault),
-      Err((ErrorKind::TrailingContent, offset)),
+      fault_of(Checked::new(input, Limits::new())),
+      Some((ErrorKind::TrailingContent, offset)),
       "root {input:?}"
     );
     let in_array = format!("[{input}]");
     assert_eq!(
-      Checked::new(&in_array, Limits::new()).map_err(fault),
-      Err((ErrorKind::UnexpectedByte, 1 + offset)),
+      fault_of(Checked::new(&in_array, Limits::new())),
+      Some((ErrorKind::UnexpectedByte, 1 + offset)),
       "array {input:?}"
     );
     let in_object = format!("{{\"k\":{input}}}");
     assert_eq!(
-      Checked::new(&in_object, Limits::new()).map_err(fault),
-      Err((ErrorKind::UnexpectedByte, 5 + offset)),
+      fault_of(Checked::new(&in_object, Limits::new())),
+      Some((ErrorKind::UnexpectedByte, 5 + offset)),
       "object {input:?}"
     );
   }
