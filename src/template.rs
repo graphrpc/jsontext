@@ -108,7 +108,7 @@ impl Balance {
   const fn hole(&mut self) -> bool {
     self.may = match self.may {
       May::Inside { name } => May::Inside { name },
-      May::Value | May::Element => May::Behind,
+      May::Value | May::Element | May::Behind => May::Behind,
       May::FirstName | May::Name => May::Colon,
       _ => return false,
     };
@@ -154,7 +154,7 @@ impl Balance {
   pub(crate) fn value(&mut self, string: bool) -> bool {
     self.may = match self.may {
       May::Unchecked => May::Unchecked,
-      May::Value | May::Element => May::Behind,
+      May::Value | May::Element | May::Behind => May::Behind,
       May::FirstName | May::Name if string => May::Colon,
       _ => return false,
     };

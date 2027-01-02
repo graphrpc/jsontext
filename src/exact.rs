@@ -380,7 +380,7 @@ pub(crate) fn pass(bytes: &[u8], at: usize, depth: u32, limits: Limits) -> Resul
       }
       close(bytes, at + 1, 1, limits.depth() - depth)
     }
-    kind => scalar(bytes, at, kind, Limits::new()),
+    kind => scalar(bytes, at, kind, limits),
   }
 }
 

@@ -73,7 +73,8 @@ const fn no_blanks(word: u64) -> u64 {
   let blanks = zeros(word ^ each(b' '))
     | zeros(word ^ each(b'\t'))
     | zeros(word ^ each(b'\n'))
-    | zeros(word ^ each(b'\r'));
+    | zeros(word ^ each(b'\r'))
+    | zeros(word ^ each(0x0B));
   !blanks & TOPS
 }
 
@@ -152,7 +153,7 @@ pub(crate) fn blanks(bytes: &[u8], at: usize) -> usize {
     return at + 1;
   }
   seek(bytes, at, no_blanks, |byte| {
-    !matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
+    !matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0B)
   })
 }
 

@@ -369,8 +369,13 @@ impl Number {
     };
     let scale = i32::try_from(part.len() as i128 - power).ok()?;
     scale.checked_neg()?;
-    let digits = T::new(false, magnitude(self.whole(bytes), part)?)?;
-    Some(Digits::new(self.is_negative(bytes), digits, scale))
+    let mag = magnitude(self.whole(bytes), part)?;
+    let digits = T::new(false, mag)?;
+    Some(Digits::new(
+      self.is_negative(bytes) && mag != 0,
+      digits,
+      scale,
+    ))
   }
 }
 
