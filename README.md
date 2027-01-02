@@ -1,5 +1,11 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/graphrpc/jsontext/main/art/logo-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/graphrpc/jsontext/main/art/logo.webp">
+  <img alt="jsontext" src="https://raw.githubusercontent.com/graphrpc/jsontext/main/art/logo.webp" height="140">
+</picture>
+
 <h1>jsontext</h1>
 
 <p>
