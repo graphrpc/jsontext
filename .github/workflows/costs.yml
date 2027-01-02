@@ -5,6 +5,17 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      only_held_rows:
+        description: Run only the counted-row regression gate
+        required: false
+        type: boolean
+        default: false
+      base_ref:
+        description: Base commit or ref for counted-row comparison (optional)
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   # Only the newest commit is checked. A run started by hand has a group of its own.
@@ -16,6 +27,7 @@ permissions:
 
 jobs:
   costs:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only_held_rows != true }}
     name: costs (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -61,4 +73,87 @@ jobs:
         with:
           name: costs-${{ matrix.os }}
           path: ${{ runner.temp }}/jsontext-cost-results
+          if-no-files-found: warn
+
+  held-rows:
+    name: held-rows (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: x86_64, os: ubuntu-latest, flags: '' }
+          - { label: x86_64-v3, os: ubuntu-latest, flags: '-C target-cpu=x86-64-v3' }
+          - { label: aarch64, os: ubuntu-26.04-arm, flags: '' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set result paths
+        run: |
+          printf 'RESULTS=%s\n' "$RUNNER_TEMP/jsontext-held-results" >> "$GITHUB_ENV"
+      - name: Install Rust and Valgrind
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends valgrind
+          valgrind --version
+      - name: Check gate tools
+        run: |
+          python3 -B ci/profile_guard.py
+          python3 -B ci/costs/held_rows.py --selftest
+      - name: Resolve base commit
+        id: base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          INPUT_BASE: ${{ inputs.base_ref }}
+        run: |
+          set -euo pipefail
+          base=""
+          if [ -n "$INPUT_BASE" ]; then
+            base="$INPUT_BASE"
+          elif [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            base="$PR_BASE_SHA"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            base="$PUSH_BEFORE"
+          elif git rev-parse --verify origin/main >/dev/null 2>&1 && [ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD)" ]; then
+            base="$(git rev-parse origin/main)"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            base="$(git rev-parse HEAD~1)"
+          fi
+          echo "ref=$base" >> "$GITHUB_OUTPUT"
+      - name: Count and gate public operations
+        id: gate
+        env:
+          RUSTFLAGS: ${{ matrix.flags }}
+          BASE_REF: ${{ steps.base.outputs.ref }}
+        run: |
+          set -euo pipefail
+          args=(
+            --repo "$GITHUB_WORKSPACE"
+            --head-ref HEAD
+            --target-label "${{ matrix.label }}"
+            --allowed ci/costs/allowed.toml
+            --output "$RESULTS"
+          )
+          if [ -n "$BASE_REF" ]; then
+            args+=(--base-ref "$BASE_REF")
+          fi
+          python3 -B ci/costs/held_rows.py run-ci "${args[@]}"
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f "$RESULTS/summary.md" ]; then
+            cat "$RESULTS/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: held-rows-${{ matrix.label }}
+          path: ${{ runner.temp }}/jsontext-held-results
           if-no-files-found: warn
