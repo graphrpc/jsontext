@@ -12,17 +12,14 @@ on:
     # Not `**.md`: README.md is the front page of the documentation, and its examples are tests.
     paths-ignore:
       - 'LICENSE-*'
-  pull_request:
-    paths-ignore:
-      - 'LICENSE-*'
   workflow_dispatch:
   # A weekly run of code that has not changed shows what a new compiler has to say about it.
   schedule: [cron: "0 2 */7 * *"]
 
 concurrency:
-  # Only the newest commit is checked. A run started by hand has a group of its own.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_number) || '' }}
-  cancel-in-progress: true
+  # Only the newest commit on a ref runs; scheduled runs stay isolated by event name.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -57,6 +54,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Rust
         run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-hack
         uses: taiki-e/install-action@v2
         with:
@@ -79,6 +80,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Rust
         run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-hack
         uses: taiki-e/install-action@v2
         with:
@@ -125,6 +130,10 @@ jobs:
         run: |
           rustup update stable --no-self-update && rustup default stable
           rustup target add $BARE_METAL $TARGETS
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: targets
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Without std
         run: |
           for target in $BARE_METAL; do
@@ -191,34 +200,16 @@ jobs:
   # The whole program is optimized in one piece. Otherwise a call into another crate could unwind for
   # all that the optimizer knows, and nothing that calls would link.
   no-panic:
-    name: no-panic (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os:
           - ubuntu-latest
           - ubuntu-24.04-arm
-    runs-on: ${{ matrix.os }}
-    env:
-      CARGO_PROFILE_RELEASE_LTO: fat
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Rust
-        run: rustup update stable --no-self-update && rustup default stable
-      # First the check itself: one that cannot fail says nothing.
-      - name: ci/no_panic_shims.py --selftest
-        run: python3 ci/no_panic_shims.py --selftest
-      - name: Every shim links, runs, and is in the binary
-        if: ${{ !cancelled() }}
-        run: python3 ci/no_panic_shims.py
-      # Held to its reason and not to its exit code: a typo fails too, and proves nothing.
-      - name: The shim that panics does not link (MUST FAIL)
-        if: ${{ !cancelled() }}
-        run: >-
-          bash ci/must_fail.sh "the link of the shim that panics"
-          'ERROR[no-panic]: detected panic in function `shim_lie`'
-          -- cargo build --release -p no-panic-shims --features lie
+    uses: ./.github/workflows/no-panic.yml
+    with:
+      os: ${{ matrix.os }}
+      save_cache: true
 
   # `cargo publish --dry-run` builds the packaged copy, which is another tree than this one.
   package:

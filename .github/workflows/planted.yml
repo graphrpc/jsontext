@@ -4,7 +4,9 @@ name: Planted defects
 # and the tests have to find it.
 
 on:
-  pull_request:
+  push:
+    branches:
+      - main
     paths:
       - 'src/**'
       - 'tests/**'

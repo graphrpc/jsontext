@@ -1,0 +1,57 @@
+name: no-panic
+
+# Link-time panic-freedom proofs and their must-fail control.
+#
+# Called by `ci.yml` (on `main`, weekly schedule, and dispatch) and by
+# `pull-request.yml`. Can also be started directly on any branch:
+#
+#     gh workflow run no-panic.yml --ref <branch>
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: Runner image for the link-time proof
+        required: false
+        default: ubuntu-latest
+        type: string
+      save_cache:
+        description: Save the cargo cache (only on main)
+        required: false
+        default: false
+        type: boolean
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -Dwarnings
+  RUST_BACKTRACE: 1
+  CARGO_PROFILE_RELEASE_LTO: fat
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+
+jobs:
+  no-panic:
+    name: no-panic (${{ inputs.os || 'ubuntu-latest' }})
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: no-panic
+          save-if: ${{ inputs.save_cache == true && github.ref == 'refs/heads/main' }}
+      - name: ci/no_panic_shims.py --selftest
+        run: python3 ci/no_panic_shims.py --selftest
+      - name: Every shim links, runs, and is in the binary
+        if: ${{ !cancelled() }}
+        run: python3 ci/no_panic_shims.py
+      - name: The shim that panics does not link (MUST FAIL)
+        if: ${{ !cancelled() }}
+        run: >-
+          bash ci/must_fail.sh "the link of the shim that panics"
+          'ERROR[no-panic]: detected panic in function `shim_lie`'
+          -- cargo build --release -p no-panic-shims --features lie

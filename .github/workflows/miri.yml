@@ -17,9 +17,6 @@ on:
       - main
     paths-ignore:
       - 'LICENSE-*'
-  pull_request:
-    paths-ignore:
-      - 'LICENSE-*'
   workflow_dispatch:
 
 concurrency:
