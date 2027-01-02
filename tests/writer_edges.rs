@@ -209,7 +209,8 @@ fn integer_writer_powers_of_two_and_ten_boundaries() {
 #[test]
 fn compact_containers_duplicate_keys_and_scalar_roots_roundtrip() {
   // Scalar roots.
-  let roots: &[(&str, fn(&mut Writer<'_>) -> Result<(), Full>)] = &[
+  type WriteRoot = fn(&mut Writer<'_>) -> Result<(), Full>;
+  let roots: &[(&str, WriteRoot)] = &[
     ("null", |w| w.null()),
     ("true", |w| w.bool(true)),
     ("false", |w| w.bool(false)),
