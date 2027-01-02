@@ -18,11 +18,5 @@ jobs:
       fail-fast: false
       matrix:
         check: # one for each workflow that runs on pull requests
-          - CI-refs/pull/${{ github.event.number }}/merge-pull_request
-          - Reader comparisons-${{ github.event.number }}
+          - Pull request-pull_request-refs/pull/${{ github.event.number }}/merge
           - Costs-refs/pull/${{ github.event.number }}/merge-pull_request
-          - Fuzz-refs/pull/${{ github.event.number }}/merge-pull_request
-          - Mask tiers-${{ github.event.number }}
-          - Mask comparisons-refs/pull/${{ github.event.number }}/merge-pull_request
-          - Miri-refs/pull/${{ github.event.number }}/merge-pull_request
-          - Planted defects-refs/pull/${{ github.event.number }}/merge
