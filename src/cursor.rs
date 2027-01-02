@@ -159,6 +159,22 @@ impl<'a> Cursor<'a> {
     self.text.get(from..to).unwrap_or_default()
   }
 
+  /// The slice of a short plain text whose opening quote stands at `self.at` and closing quote at
+  /// `end`.
+  #[inline(always)]
+  fn plain_between(&self, end: usize) -> &'a str {
+    let Some(tail) = self.text.get(self.at..) else {
+      return "";
+    };
+    let Some(rest) = tail.strip_prefix('"') else {
+      return "";
+    };
+    let Some(length) = end.checked_sub(self.at + 1) else {
+      return "";
+    };
+    rest.get(..length).unwrap_or_default()
+  }
+
   /// Moves to the first token at or behind `at`.
   #[inline(always)]
   fn settle(&mut self, at: usize) {
@@ -322,18 +338,22 @@ impl<'a> Cursor<'a> {
   ///
   /// Those of [`text`](Self::text), and [`UnexpectedByte`](ErrorKind::UnexpectedByte) where the colon
   /// should stand.
-  #[inline]
+  #[inline(always)]
   pub fn key(&mut self) -> Result<Text<'a>, Error> {
-    let limit = self.limits.text();
-    let (name, value) = match inline::key(self.bytes(), self.at, limit) {
-      Some((end, value)) => (Closed::plain(end), value),
-      None => {
-        let mut masks = self.masks;
-        let result = masks::key(&mut masks, self.bytes(), self.at, limit)?;
-        self.masks = masks;
-        result
-      }
-    };
+    if let Some((end, value)) = inline::key(self.bytes(), self.at, self.limits.text()) {
+      let name = Text::new(self.plain_between(end), self.at, false);
+      self.at = value;
+      return Ok(name);
+    }
+    self.key_slow()
+  }
+
+  #[cold]
+  #[inline(never)]
+  fn key_slow(&mut self) -> Result<Text<'a>, Error> {
+    let mut masks = self.masks;
+    let (name, value) = masks::key(&mut masks, self.bytes(), self.at, self.limits.text())?;
+    self.masks = masks;
     let name = self.lend(name);
     self.at = value;
     Ok(name)
@@ -401,18 +421,22 @@ impl<'a> Cursor<'a> {
   /// [`InvalidEscape`](ErrorKind::InvalidEscape), [`LoneSurrogate`](ErrorKind::LoneSurrogate),
   /// [`UnexpectedEnd`](ErrorKind::UnexpectedEnd), and
   /// [`TextTooLong`](ErrorKind::TextTooLong) once the closing quote is found.
-  #[inline]
+  #[inline(always)]
   pub fn text(&mut self) -> Result<Text<'a>, Error> {
-    let limit = self.limits.text();
-    let closed = match inline::text(self.bytes(), self.at, limit) {
-      Some(end) => Closed::plain(end),
-      None => {
-        let mut masks = self.masks;
-        let result = masks::text(&mut masks, self.bytes(), self.at, limit)?;
-        self.masks = masks;
-        result
-      }
-    };
+    if let Some(end) = inline::text(self.bytes(), self.at, self.limits.text()) {
+      let text = Text::new(self.plain_between(end), self.at, false);
+      self.settle(end + 1);
+      return Ok(text);
+    }
+    self.text_slow()
+  }
+
+  #[cold]
+  #[inline(never)]
+  fn text_slow(&mut self) -> Result<Text<'a>, Error> {
+    let mut masks = self.masks;
+    let closed = masks::text(&mut masks, self.bytes(), self.at, self.limits.text())?;
+    self.masks = masks;
     let text = self.lend(closed);
     self.settle(closed.end + 1);
     Ok(text)
